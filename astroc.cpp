@@ -31,12 +31,12 @@ const double TRUE_SIDEREAL_YEAR = 365.256363004;
 struct City { string name; double lat; double lon; double tz_offset; };
 
 const vector<City> city_db = {
-    //{"Nellore", 14.450000, 79.986944, 5.5},
 	{"Nellore", 14.442599, 79.986458, 5.5},
 	{"Kavali", 14.913181, 79.992981, 5.5},
 	{"Atmakur", 14.616700, 79.616700, 5.5},
     {"Kovur", 14.483333, 79.983333, 5.5},
 	{"Madanapalle", 13.553956, 78.502394, 5.5},
+	{"Tirupati", 13.629065, 79.424446, 5.5},
 
 
 	{"Guntur", 16.306700, 80.436500, 5.5},
@@ -13979,104 +13979,171 @@ void run_ayush_analysis(JyotishaEngine& p) {
 // =========================================================================
 // HELP MENU DEFINITION
 // =========================================================================
-
 void print_help_menu() {
-    printf("\n================================================================================\n");
-    printf("                  JYOTISHA ENGINE - COMMAND LINE HELP MENU                      \n");
-    printf("================================================================================\n\n");
+    puts(R"HELP(
+========================================================================================================
+=== ASTROC — PURE ASTRONOMICAL VEDIC ASTROLOGY ENGINE (LAHIRI AYANAMSA / SWISS EPHEMERIS) ===
+========================================================================================================
 
-    printf("USAGE STRUCTURE:\n");
-    printf("  [pre-flags] <year> <month> <day> <hour> <minute> <second> <city> <command> [cmd-args]\n\n");
+BASE USAGE:
+  ./astroc <YYYY> <MM> <DD> <HH> <Min> <Sec> <City> <Command> [Args...] [Global Flags]
+  ./astroc nama-nakshatra                  (Standalone 27-Nakshatra naming syllable table)
 
-    printf("GLOBAL PRE-FLAGS (Optional - Intercepted before parsing structural data):\n");
-    printf("  telugu / --te       Enables Telugu translation strings for UI blocks.\n");
-    printf("  html                Switches console table & rashi outputs to clean HTML elements.\n");
-    printf("  savana / --savana   Uses 360-day Savana year for Dasha math instead of 365.2563 Sidereal.\n");
-    printf("  true_node           Uses True Node calculation for Rahu/Ketu instead of classical Mean Node.\n\n");
+GLOBAL FLAGS (can be placed anywhere in the command):
+  telugu | --te         Render output in Telugu
+  html                  Render output as HTML tables
+  savana | --savana     Use 360-day Savana year protocol (default: 365.2564 Sidereal year)
+  true_node|--true-node Use True Rahu/Ketu nodes (default: Mean Node)
+  --vimsopaka           Append 16-Varga Shodashavarga Vimsopaka Bala debug table
+  --d60                 Append D60 Shashtiamsha Deity table
 
-    printf("  --vimsopaka         Appends full 16-Shodashavarga Vimsopaka Bala debug tables (JHora check).\n");
-    printf("  --d60               Appends BPHS Ch. 6 Shashtiamsha (D60) deity & Shubha/Krura table.\n\n");
-	printf("MANDATORY BASE PARAMETERS (Required for all executions):\n");
-    printf("  <year> <month> <day>  Birth/Event Gregorian Date digits (e.g., 1979 06 01)\n");
-    printf("  <hour> <min> <sec>    Local Birth/Event Time digits (24-hour style, e.g., 14 30 00)\n");
-    printf("  <city>                Target location lookup string matching DB record (e.g., Nellore)\n\n");
+--------------------------------------------------------------------------------------------------------
+1. CORE CHART, VARGAS & ANALYSIS
+--------------------------------------------------------------------------------------------------------
+  all [planet] [D<n>] [Y] [M] [D]
+                        Full report: Navatara, Jaimini Karakas/Yogi, Muhurat, Panchang, Shadbala,
+                        Bhava Bala, Graha Drishti, 17 Vargas, Ashtakavarga, 6-Layer Dasha, Rasi UI,
+                        8-Step Auspiciousness Matrix & D1 Fate.
+                        (Passing trailing args also runs the Precision Varga Transit Scanner.)
+  analyze [D1|D9|...]   Detailed chart & 8-Step Auspiciousness analysis (default: D1)
+  kp                    Krishnamurti Paddhati (KP) cusps & sub-lords
+  vimsopaka             Standalone 16-Varga Vimsopaka Bala breakdown
+  d60                   Standalone D60 Shashtiamsha Deity table
+  nama-nakshatra        Native's Moon Pada Nama Akshara & core persona
+  progeny [male|female] Progeny / Saptamsha (D7) analysis
+  age_gap [male|female] Spouse age-gap analysis
+  ayush                 Longevity (Ayush) analysis
+  full_report [Name] [Male|Female]
+                        Generate print-to-PDF HTML comprehensive report
+  json                  Export chart, Ashtakavarga & 8-Step Matrix as JSON
 
-    printf("CORE WEB COMMANDS (Typically used by backend web wrappers):\n");
-    printf("  json                  Runs Ashtakavarga, auspiciousness scan, and exports unified Web JSON.\n");
-    printf("  web_natal             Initializes engine and stops after parsing standard natal arrays.\n");
-    printf("  web_general           Computes Varsha-Masa, full Shadbala profiles, Ashtakavarga, and D1 trends.\n");
-    printf("  web_dasha             Processes Ashtakavarga profiles, balances, and executes web-formatted dasha outputs.\n");
-    printf("  web_dosha             Runs dedicated chart evaluation rules tracking key astrological doshas.\n");
-    printf("  web_transit <Y> <M> <D> [H:M:S]\n");
-    printf("                        Computes precise transit matrices for web frontend without complex phase logic.\n");
-    printf("  web_progeny / progeny [gender]\n");
-    printf("                        Evaluates classical Saptamsha (D7) and biological sphutas for children.\n");
-    printf("  web_age_gap / age_gap Calculates the estimated age difference and maturity of the spouse.\n");
-    printf("  full_report [name] [gender]\n");
-    printf("                        Generates a complete, print-ready HTML document (A4 PDF capable) of all tabs.\n\n");
+--------------------------------------------------------------------------------------------------------
+2. DASHAS, DAILY PANCHANG, TRANSITS & ANNUAL
+--------------------------------------------------------------------------------------------------------
+  dasha                 Interactive Vimshottari Dasha explorer
+  dasha all             Export complete Dasha tree to CSV
+  dasha <Y> <M> <D> [H M S | H:M:S]
+                        6-Level Dasha (Maha -> Deha) + Muhurat/Panchang for target date/time
+  deha [Y M D [H M S]]  Full-day Deha Dasha timeline (defaults to today)
+  daily [Y M D]         Muhurat, Panchang transitions, Daily Lagnas & Daily Horas
+  panchang [Y M D [H M S]]
+                        Exact Panchang for target moment (defaults to current clock)
+  lagna [Y M D [H M S]] Live Lagna dashboard for target moment (defaults to current clock)
+  transit [Y M D [H M S]]
+                        Gochar transit report (defaults to current clock)
+  timeline <planet> <Y> [padas]
+                        Full-year Rashi/Nakshatra transit log ('padas' adds Pada-level transitions)
+  conjunction [Y] [--moon]
+                        Pure sky planetary conjunctions in a year ('--moon' includes Moon)
+  tithi <Y>             Annual Tithi Return (Tithi Pravesha) exact timestamp
+  annual <Y>            Varsha Kundali (Annual Tithi Return chart + analysis)
+  alert [Y1] [Y2]       Transit / Dasha alert scanner
 
-    printf("ADVANCED CLI COMMANDS & ANALYSIS:\n");
-    printf("  kp                    Calculates Krishnamurti Paddhati (KP System) cusps, lords, and significators.\n");
-    printf("  vimsopaka             Prints D1 Panchadha Maitri matrix, D1-D60 breakdown, and 4-scheme Vimsopaka totals.\n");
-    printf("  d60                   Prints Shashtiamsha (D60) signs, deity names (odd/even reversed), and Shubha/Krura balance.\n");
-	printf("  analyze [varga]       Analyzes explicit chart divisions. [varga] optional (Defaults to 'D1').\n");
-    printf("  ayush                 Triggers deep longevity evaluation protocols using operational sub-engines.\n");
-    printf("  all [planet] [D#] [Y M D]\n");
-    printf("                        Runs full natal profile (Navatara, Karakas, Shadbala, Vargas, AV, Dasha, 8-Step).\n");
-    printf("                        Skips the slow Global Transit Scanner unless sub-arguments (planet/varga/year) are passed.\n");
-    printf("                        *Note: Scanning Transit 'lagna' requires exact Y M D to prevent console overload.\n");
-    printf("  nama-nakshatra        Prints Nakshatra naming syllables. Can be run standalone or with date details.\n");
-    printf("  alert <startY> <endY> Scans for exact destructive detonations and boundary crossings.\n\n");
+--------------------------------------------------------------------------------------------------------
+3. MUHURAT SCANNER & LAGNA-SWEEPING FD ENGINE
+--------------------------------------------------------------------------------------------------------
+  muhurat <event> <Y> <M> [D] [24h]
+                        Events: marriage (vivaha), house (griha), vehicle (vahana),
+                                electronics (tv), gold (jewelry),
+                                fd (deposit | fixed_deposit | investment | savings)
 
-    printf("TIME-VARIANT & CALCULATED TRANSITS:\n");
-    printf("  daily [Y M D]         Calculates Muhurat grids, Panchang transitions, Lagnas, and Hora intervals.\n");
-    printf("  panchang [Y M D H M S]\n");
-    printf("                        Retrieves exact Tithi, Nakshatra, Yoga, and Vara for a specific moment.\n");
-    printf("  transit [Y M D] [H:M:S]\n");
-    printf("                        Calculates full planet transits with heavy evaluation. Defaults to local clock time.\n");
-    printf("  collision [planet] [varga] [Y] [M] [D]\n");
-    printf("                        Tracks orbital junction alignments for specified planet over given intervals.\n");
-    printf("  collision <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [Target Year/Range]\n");
-    printf("                        Calculates Mutual Destiny Triggers (Composite Synastry Activation) between two charts.\n\n");
+  [FD ENGINE SPECIFICS — 'muhurat fd']
+    * Sweeps minute-by-minute across actual rising Lagnas for your exact city coordinates.
+    * Hard-blocks: Rahu Kaal, Yamaganda, Gulika Kaal, Dushta Muhurta, Ratri Gulika, Tue/Sat/Sun,
+      Rikta Tithis/Amavasya, Vipat/Pratyak/Vadha Tara, Ashtama Chandra, Non-Benefic Hora,
+      and ANY Lagna with an occupied 8th House (Ashtama Shuddhi) or malefic in 5H/9H.
+    * Grades windows as PURE (5/8/9 Empty, Yellow) vs GOOD (8H Empty, Cyan), tagging [Fixed-FD]
+      and [Movable] Lagnas.
+    * Month scan ('Y M') scans Daytime (Sunrise-Sunset); append '24h' (or 'allday') for 24h online FD.
+    * Single-day scan ('Y M D' or auto-tab 'Y M D H M S') auto-scans full 24h with Kaala summary.
 
-    printf("PREDICTIVE HORIZON COMMANDS (LIFE TIMELINES):\n");
-    printf("  predict <startY> <endY> [gender]\n");
-    printf("                        Executes marriage calculation algorithms within target runtime window bounds.\n");
-    printf("  job <startY> <endY>   Scans for new jobs, promotions, career breaks, and transitions.\n");
-    printf("  business <startY> <endY>\n");
-    printf("                        Scans for new business expansion, partnerships, and financial friction.\n");
-    printf("  study <startY> <endY> Scans academic focus, admissions, exam stress, and study breaks.\n\n");
+--------------------------------------------------------------------------------------------------------
+4. DEGREE TRANSIT & MULTI-TARGET OVERLAP SUITE ('degree')
+--------------------------------------------------------------------------------------------------------
+  [A] SINGLE PLANET -> RASHI / NATAL PLANET / ALL
+      degree <planet> <sign> [Y] [M] [D] [aspects] [sort=time|planet]
+      degree <planet> <natal_planet> [Y] [M] [D] [aspects] [sort=time|planet]
+      degree <planet> all [Y] [M] [D] [aspects] [sort=time|planet]
+      degree all <Y> [M] [D] [aspects] [sort=time|planet]
+      degree all <sign|natal_planet> [Y] [M] [D] [aspects] [sort=time|planet]
 
-    printf("DASHA, MUHURAT & RETURN TIME COMMANDS:\n");
-    printf("  dasha [all]           With 'all': Exports exhaustive multi-level dasha charts to CSV formatting.\n");
-    printf("  dasha [Y M D] [H:M:S] With targeted parameters: Tracks exact operational dasha sequence down to 6-levels.\n");
-    printf("                        Without arguments: Launches an interactive command terminal dasha utility.\n");
-    printf("  deha [Y M D] [H:M:S]  Evaluates subtle physical transition loops over target date vectors.\n");
-    printf("  tithi <target_year>   Identifies exact timestamp when lunar phase matches target solar returns.\n");
-    printf("  annual / web_varshaphal <target_year>\n");
-    printf("                        Generates the Varshaphala (Annual Solar Return) chart and D1 matrix analysis.\n");
-	printf("  muhurat <event> <Y> <M> [D] [24h]\n");
-    printf("                        Events: marriage, house, vehicle, electronics, gold, fd.\n");
-    printf("                        'fd' runs the Lagna-sweeping Ashtama-Shuddhi + Kaala-free engine.\n");
-	
-    printf("ASTROMETRIC SEARCH & SEARCH ALIGNMENT:\n");
-    printf("  timeline <planet> <year> [padas]      Generates a chronological timeline of Rashi, Nakshatra, and Retrograde shifts.\n");
-    printf("  degree <planet> <sign> <deg> <m> <s>  Performs absolute backwards search to isolate exact degree alignments.\n");
-    printf("  degree <planet> <target> <year>       Performs advanced transit searches (Target = Planet or Sign).\n");
-    printf("  degree <planet> all <year>            Scans a transiting planet against ALL natal planets.\n");
-    printf("  degree all <year>                     Scans ALL transiting planets against ALL natal planets (Global Sweep).\n\n");
+  [B] EXACT DEGREE (DMS) SEARCH — SINGLE & DUAL
+      degree <planet|all> <sign> <deg> <min> <sec> <Y> [M] [D]
+      degree <p1> <s1> <d1> <m1> <sec1> <p2> <s2> <d2> <m2> <sec2> <Y> [M]
 
-    printf("COMPATIBILITY & SYNASTRY:\n");
-    printf("  match / web_synastry <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [g1] [g2]\n");
-    printf("                        Calculates relational synastry points. Pass [g1] [g2] (e.g. m f) for directional Tara/Varna Kuta.\n");
-    printf("  match_predict <startY> <endY> <Y2> <M2> <D2> <H2> <Min2> <S2> <City2>\n");
-    printf("                        Triggers dynamic relationship prediction over specific year frames.\n");
-    printf("================================================================================\n\n");
-    printf("  lagna [Y M D] [H:M:S] Real-time transit dashboard: running Lagna countdown and planetary stay durations.\n");
-	printf("  return <Y1> [Y2|M] [orb=2] [exclude=ravi,moon] [min=2] [sort=time]\n");
-    printf("                        Finds dates/times when 2+, 3+, ... planets simultaneously return\n");
-    printf("                        to the exact same Rashi & degree (±orb) as the given date/time.\n");
+  [C] MULTI-TARGET (2, 3, OR N-PLANET) SIMULTANEOUS OVERLAP
+      degree <p1> <target1> <p2> <target2> [<p3> <target3> ...]
+             [Y | Y1 Y2 | Y1-Y2 | Y M] [aspects] [mutual] [orb | orb=<deg>]
+
+      Targets : <target> can be ANY Rashi (mesha, tula, ...) OR Natal Planet/Lagna (sun, moon,
+                mangal, budha, guru, shukra, shani, rahu, ketu, lagna). Mix freely!
+      Scope   : Single year (2026), single month (2023 5), or year range (2023 2030 or 2023-2030).
+      Flags   :
+        aspects | aspect | drishti
+                Match Transit -> Natal Vedic Graha Drishti (4/8 Mars, 5/9 Jup/Nodes, 3/10 Sat, 7 All).
+                Automatically prints compact ±2° exact orb peak sub-windows for Natal targets.
+        mutual | reverse
+                Implies 'aspects' AND includes reverse Natal -> Transit special aspects (N-10th->T etc.).
+        orb     Strict simultaneous ±2.0° orb filter (2° left & 2° right around exact Natal degree).
+        orb=<d> Custom strict orb radius (e.g., orb=1 gives 1° left & 1° right = 2° total span;
+                orb=1.5, orb=3, etc.). Displays Peak Time and tightest MaxSep.
+
+--------------------------------------------------------------------------------------------------------
+5. MULTI-PLANET EXACT RETURN / RESONANCE SCANNER ('return')
+--------------------------------------------------------------------------------------------------------
+  return <Y1> [Y2 | M] [orb=<deg>] [min=<n>] [exclude=p1,p2 | -p1 -p2] [sort=count|time]
+  (Aliases: 'returns', 'resonance' | Hyphen range supported: 'return 2020-2030 ...')
+
+  * Finds exact dates/times when 2+, 3+, ... planets simultaneously return to the EXACT SAME Rashi
+    and within ±orb degrees of their position at the base date/time (Lagna excluded automatically).
+  * Rahu & Ketu are locked 180° apart and count as 1 independent axis (Ra/Ke) when both are active.
+  * Options:
+      orb=<deg>          Left & right orb radius in degrees (default: 2.0)
+      min=<n>            Minimum simultaneous independent planet matches (default: 2)
+      exclude=ravi,moon  Exclude planets via CSV ('excl=', 'no=') OR shorthand ('-ravi -moon')
+      sort=count|time    Group ascending by match count 2, 3, 4... (default) or chronological
+
+--------------------------------------------------------------------------------------------------------
+6. SYNASTRY, COLLISIONS & LIFE-EVENT PREDICTORS
+--------------------------------------------------------------------------------------------------------
+  collision <planet> [D<n>] <Y> [M] [D]
+                        Single-chart transit collision scanner
+  collision <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [Y | Y1 Y2 | Y M D [Y2]]
+                        Synastry natal overlays + Cross-Transit Destiny Sweeper
+  match <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [M|F M|F]
+                        Ashtakoota & directional synastry compatibility
+  match_predict <StartY> <EndY> <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [M|F M|F]
+                        Joint synastry event window predictor
+  predict <StartY> <EndY> [male|female]   Marriage timing predictor
+  job <StartY> <EndY>                     Career / Job milestone predictor
+  business <StartY> <EndY>                Business / Enterprise predictor
+  study <StartY> <EndY>                   Education / Study milestone predictor
+
+--------------------------------------------------------------------------------------------------------
+7. QUICK EXAMPLES
+--------------------------------------------------------------------------------------------------------
+  # Full natal chart + Shadbala/Bhava Bala + 8-Step Matrix
+  ./astroc 1981 7 29 12 3 26 bitragunta all
+
+  # FD Muhurat: single-day 24h scan vs full-month daytime scan vs full-month 24h scan
+  ./astroc 1981 7 29 12 3 26 bitragunta muhurat fd 2026 11 25
+  ./astroc 1981 7 29 12 3 26 bitragunta muhurat fd 2026 11
+  ./astroc 1981 7 29 12 3 26 bitragunta muhurat fd 2026 11 24h
+
+  # Multi-planet degree overlap: 2-planet year range + aspects + ±1.5° orb
+  ./astroc 1981 7 29 12 3 26 bitragunta degree rahu shukra ketu mangal 2023-2030 aspects orb=1.5
+
+  # Multi-planet degree overlap: 3-planet mixed Natal + Rashi with mutual reverse aspects
+  ./astroc 1981 7 29 12 3 26 bitragunta degree guru moon rahu moon mangal lagna 2026 aspects
+  ./astroc 1981 7 29 12 3 26 bitragunta degree guru shani moon guru 2025 mutual orb
+
+  # Exact same-Rashi/same-degree planetary returns across 2024-2035 (excluding Ravi & Moon)
+  ./astroc 2023 2 22 20 30 0 nellore return 2024 2035 orb=1.5 exclude=ravi,moon sort=time
+  ./astroc 1981 7 29 12 3 26 bitragunta return 2025-2035 orb=1 -ravi -moon min=2
+========================================================================================================
+)HELP");
 }
+
 
 // =========================================================================
 // MAIN COMMAND LINE PARSER

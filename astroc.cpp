@@ -12273,50 +12273,87 @@ void analyze_spouse_age_gap(bool is_female = false, bool gender_provided = false
 
 };
 
-void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngine& p2, int s_year, int s_month, int s_day, int e_year, bool has_timeframe) {
+void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngine& p2,
+                                   int s_year, int s_month, int s_day, int e_year,
+                                   bool has_timeframe, int varga_num = 1, int dir_mode = 0) {
     bool html = p1.html_mode;
     bool te = p1.telugu_mode;
     const int IDX_VTX = 10;
+    const bool is_d9 = (varga_num == 9);
+    const bool run_p1_to_p2 = (dir_mode == 0 || dir_mode == 1);
+    const bool run_p2_to_p1 = (dir_mode == 0 || dir_mode == 2);
+
+    string v_tag_en = is_d9 ? "D9 NAVAMSHA" : "D1 RASI";
+    string v_tag_te = is_d9 ? "D9 నవాంశ" : "D1 రాశి";
+    string dir_tag_en = (dir_mode == 1) ? "P1 -> P2 ONLY" : ((dir_mode == 2) ? "P2 -> P1 ONLY" : "FULL RASHI MATCH ASPECTS");
+    string dir_tag_te = (dir_mode == 1) ? "P1 -> P2 మాత్రమే" : ((dir_mode == 2) ? "P2 -> P1 మాత్రమే" : "పరస్పర దృష్టులు");
+	
+    auto get_varga_lon = [&](const JyotishaEngine& eng, int idx) -> double {
+        double base = fmod(eng.planet_lons[idx], 360.0);
+        if (base < 0.0) base += 360.0;
+        if (is_d9) {
+            double d9 = fmod(base * 9.0, 360.0);
+            if (d9 < 0.0) d9 += 360.0;
+            return d9;
+        }
+        return base;
+    };
+
+    auto get_varga_rashi = [&](const JyotishaEngine& eng, int idx) -> int {
+        if (!is_d9) return eng.planet_rashis[idx];
+        return static_cast<int>(get_varga_lon(eng, idx) / 30.0) % 12;
+    };
 
     if (html) {
-        printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s</h3>", te ? "జాతకాల మధ్య గ్రహ కలయికలు (Natal Synastry Overlays)" : "Synastry Overlays (Natal Chart Cross-Aspects & Conjunctions)");
-        printf("<table class='data-table'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n", 
-               te?"వ్యక్తి 1 గ్రహం":"Person 1 Planet", 
-               te?"వ్యక్తి 2 గ్రహం":"Person 2 Planet", 
-               te?"P1 స్థానం":"P1 Position", 
-               te?"P2 స్థానం":"P2 Position", 
-               te?"దృష్టి/కలయిక":"Aspect Type", 
-               te?"వ్యత్యాసం (Orb)":"Separation",
-               te?"మధ్య బిందువు":"Target Midpoint");
+        printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s — %s)</h3>",
+               te ? "జాతకాల మధ్య గ్రహ కలయికలు (Synastry Overlays)" : "Synastry Overlays (Cross-Aspects & Conjunctions)",
+               te ? v_tag_te.c_str() : v_tag_en.c_str(),
+               te ? dir_tag_te.c_str() : dir_tag_en.c_str());
+        printf("<table class='data-table'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n",
+               te ? "వ్యక్తి 1 గ్రహం" : "Person 1 Planet",
+               te ? "వ్యక్తి 2 గ్రహం" : "Person 2 Planet",
+               te ? (is_d9 ? "P1 D9 స్థానం" : "P1 స్థానం") : (is_d9 ? "P1 D9 Position" : "P1 Position"),
+               te ? (is_d9 ? "P2 D9 స్థానం" : "P2 స్థానం") : (is_d9 ? "P2 D9 Position" : "P2 Position"),
+               te ? "దృష్టి/కలయిక" : "Aspect Type",
+               te ? "వ్యత్యాసం (Orb)" : "Separation",
+               te ? "మధ్య బిందువు" : "Target Midpoint");
     } else {
         printf("\n=================================================================================================================================================\n");
-        printf("=== %s ===\n", te ? "జాతకాల మధ్య గ్రహ కలయికలు (SYNASTRY NATAL OVERLAYS)" : "SYNASTRY NATAL OVERLAYS (FULL RASHI MATCH ASPECTS)");
+        if (te) {
+            printf("=== జాతకాల మధ్య గ్రహ కలయికలు — %s (%s) ===\n", v_tag_te.c_str(), dir_tag_te.c_str());
+        } else {
+            printf("=== SYNASTRY %s OVERLAYS (%s) ===\n", v_tag_en.c_str(), dir_tag_en.c_str());
+        }
         printf("=================================================================================================================================================\n");
-        printf("%-15s | %-15s | %-16s | %-16s | %-22s | %-12s | %-18s\n", 
-               te?"P1 గ్రహం":"P1 Planet", 
-               te?"P2 గ్రహం":"P2 Planet", 
-               te?"P1 స్థానం":"P1 Position", 
-               te?"P2 స్థానం":"P2 Position", 
-               te?"దృష్టి/కలయిక":"Aspect Type", 
-               te?"వ్యత్యాసం (Orb)":"Separation",
-               te?"మధ్య బిందువు":"Target Midpoint");
+        printf("%-15s | %-15s | %-16s | %-16s | %-22s | %-12s | %-18s\n",
+               te ? "P1 గ్రహం" : "P1 Planet",
+               te ? "P2 గ్రహం" : "P2 Planet",
+               te ? (is_d9 ? "P1 D9 స్థానం" : "P1 స్థానం") : (is_d9 ? "P1 D9 Position" : "P1 Position"),
+               te ? (is_d9 ? "P2 D9 స్థానం" : "P2 స్థానం") : (is_d9 ? "P2 D9 Position" : "P2 Position"),
+               te ? "దృష్టి/కలయిక" : "Aspect Type",
+               te ? "వ్యత్యాసం (Orb)" : "Separation",
+               te ? "మధ్య బిందువు" : "Target Midpoint");
         printf("-------------------------------------------------------------------------------------------------------------------------------------------------\n");
     }
 
     auto format_deg = [&p1](double decimal_degrees) {
-        int d = (int)decimal_degrees; double f_deg = decimal_degrees - d;
-        int m = (int)(f_deg * 60.0); int s = (int)round((f_deg * 60.0 - m) * 60.0);
-        if (s >= 60) { s -= 60; m += 1; } if (m >= 60) { m -= 60; d += 1; }
-        int rashi = d / 30; d = d % 30;
-        char buf[64]; 
+        double norm = fmod(decimal_degrees, 360.0);
+        if (norm < 0.0) norm += 360.0;
+        int d = static_cast<int>(norm); double f_deg = norm - d;
+        int m = static_cast<int>(f_deg * 60.0); int s = static_cast<int>(round((f_deg * 60.0 - m) * 60.0));
+        if (s >= 60) { s -= 60; m += 1; }
+        if (m >= 60) { m -= 60; d += 1; }
+        int rashi = (d / 30) % 12; d = d % 30;
+        char buf[64];
         snprintf(buf, sizeof(buf), "%02d°%s %02d'%02d\"", d, p1.get_short_rashi(rashi).c_str(), m, s);
         return string(buf);
     };
 
     auto format_orb = [](double orb) {
-        int d = (int)orb; double f_deg = orb - d;
-        int m = (int)(f_deg * 60.0); int s = (int)round((f_deg * 60.0 - m) * 60.0);
-        if (s >= 60) { s -= 60; m += 1; } if (m >= 60) { m -= 60; d += 1; }
+        int d = static_cast<int>(orb); double f_deg = orb - d;
+        int m = static_cast<int>(f_deg * 60.0); int s = static_cast<int>(round((f_deg * 60.0 - m) * 60.0));
+        if (s >= 60) { s -= 60; m += 1; }
+        if (m >= 60) { m -= 60; d += 1; }
         char buf[32]; snprintf(buf, sizeof(buf), "%02d° %02d'%02d\"", d, m, s);
         return string(buf);
     };
@@ -12337,9 +12374,9 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         vector<AspectDef> aspects;
         aspects.push_back({0.0, "1st (Conjunction)", 0});
         aspects.push_back({180.0, "7th Aspect", 6});
-        
-        if (p_idx == 10) return aspects; 
-        
+
+        if (p_idx == 10) return aspects;
+
         if (p_idx == 3) {
             aspects.push_back({90.0, "4th Aspect", 3});
             aspects.push_back({210.0, "8th Aspect", 7});
@@ -12353,76 +12390,80 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         return aspects;
     };
 
-    for (int i = 0; i <= IDX_VTX; i++) {
-        double l1 = p1.planet_lons[i];
-        int r1 = p1.planet_rashis[i]; 
-        
+    
+	for (int i = 0; i <= IDX_VTX; i++) {
+        double l1 = get_varga_lon(p1, i);
+        int r1    = get_varga_rashi(p1, i);
+
         for (int j = 0; j <= IDX_VTX; j++) {
-            double l2 = p2.planet_lons[j];
-            int r2 = p2.planet_rashis[j]; 
-            
-            // Phase 1: P1 casting aspect on P2
-            for (const auto& asp : get_aspects(i)) {
-                int expected_r2 = (r1 + asp.r_offset) % 12;
-                if (r2 != expected_r2) continue; 
-                
-                double target_l2 = fmod(l1 + asp.angle, 360.0);
-                double sep = std::abs(target_l2 - l2);
-                if (sep > 180.0) sep = 360.0 - sep;
-                
-                if (sep <= 30.0) { 
-                    string a_name = asp.name;
-                    if (a_name == "7th Aspect") a_name = "7th (Mutual) P1->P2";
-                    else if (a_name != "1st (Conjunction)") a_name = "P1 " + a_name;
-                    
-                    double collision_midpoint = get_midpoint(target_l2, l2);
-                    
-                    bool duplicate = false;
-                    for (const auto& existing : cols) {
-                        if (existing.p1 == i && existing.p2 == j && existing.asp_name == a_name && std::abs(existing.mid_pt - collision_midpoint) < 0.1) {
-                            duplicate = true;
+            double l2 = get_varga_lon(p2, j);
+            int r2    = get_varga_rashi(p2, j);
+
+            // Phase 1: P1 casting aspect (and 1st Conjunction) on P2
+            if (run_p1_to_p2) {
+                for (const auto& asp : get_aspects(i)) {
+                    int expected_r2 = (r1 + asp.r_offset) % 12;
+                    if (r2 != expected_r2) continue;
+
+                    double target_l2 = fmod(l1 + asp.angle, 360.0);
+                    double sep = std::abs(target_l2 - l2);
+                    if (sep > 180.0) sep = 360.0 - sep;
+
+                    if (sep <= 30.0) {
+                        string a_name = asp.name;
+                        if (a_name == "7th Aspect") a_name = "7th (Mutual) P1->P2";
+                        else if (a_name != "1st (Conjunction)") a_name = "P1 " + a_name;
+
+                        double collision_midpoint = get_midpoint(target_l2, l2);
+
+                        bool duplicate = false;
+                        for (const auto& existing : cols) {
+                            if (existing.p1 == i && existing.p2 == j && existing.asp_name == a_name && std::abs(existing.mid_pt - collision_midpoint) < 0.1) {
+                                duplicate = true;
+                            }
                         }
-                    }
-                    
-                    if (!duplicate) {
-                        cols.push_back({i, j, l1, l2, sep, l1, l2, collision_midpoint, a_name});
+
+                        if (!duplicate) {
+                            cols.push_back({i, j, l1, l2, sep, l1, l2, collision_midpoint, a_name});
+                        }
                     }
                 }
             }
 
-            // Phase 2: P2 casting aspect on P1
-            for (const auto& asp : get_aspects(j)) {
-                if (asp.angle == 0.0) continue; 
-                
-                int expected_r1 = (r2 + asp.r_offset) % 12;
-                if (r1 != expected_r1) continue;
-                
-                double target_l1 = fmod(l2 + asp.angle, 360.0);
-                double sep = std::abs(target_l1 - l1);
-                if (sep > 180.0) sep = 360.0 - sep;
-                
-                if (sep <= 30.0) {
-                    string a_name = asp.name;
-                    if (a_name == "7th Aspect") a_name = "7th (Mutual) P2->P1";
-                    else a_name = "P2 " + a_name;
-                    
-                    double collision_midpoint = get_midpoint(target_l1, l1);
+            // Phase 2: P2 casting aspect on P1 (includes 1st Conjunction when Phase 1 is skipped)
+            if (run_p2_to_p1) {
+                for (const auto& asp : get_aspects(j)) {
+                    if (asp.angle == 0.0 && run_p1_to_p2) continue;
 
-                    bool duplicate = false;
-                    for (const auto& existing : cols) {
-                        if (existing.p1 == i && existing.p2 == j && existing.asp_name == a_name && std::abs(existing.mid_pt - collision_midpoint) < 0.1) {
-                            duplicate = true;
+                    int expected_r1 = (r2 + asp.r_offset) % 12;
+                    if (r1 != expected_r1) continue;
+
+                    double target_l1 = fmod(l2 + asp.angle, 360.0);
+                    double sep = std::abs(target_l1 - l1);
+                    if (sep > 180.0) sep = 360.0 - sep;
+
+                    if (sep <= 30.0) {
+                        string a_name = asp.name;
+                        if (a_name == "7th Aspect") a_name = "7th (Mutual) P2->P1";
+                        else if (a_name != "1st (Conjunction)") a_name = "P2 " + a_name;
+
+                        double collision_midpoint = get_midpoint(target_l1, l1);
+
+                        bool duplicate = false;
+                        for (const auto& existing : cols) {
+                            if (existing.p1 == i && existing.p2 == j && existing.asp_name == a_name && std::abs(existing.mid_pt - collision_midpoint) < 0.1) {
+                                duplicate = true;
+                            }
                         }
-                    }
-                    
-                    if (!duplicate) {
-                        cols.push_back({i, j, l1, l2, sep, l1, l2, collision_midpoint, a_name});
+
+                        if (!duplicate) {
+                            cols.push_back({i, j, l1, l2, sep, l1, l2, collision_midpoint, a_name});
+                        }
                     }
                 }
             }
         }
     }
-
     sort(cols.begin(), cols.end(), [](const Collision& a, const Collision& b) {
         return a.sep < b.sep;
     });
@@ -12432,7 +12473,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
     auto get_p_name = [&](int idx, const JyotishaEngine& p) {
         if (idx == 10) return te ? string("వర్టెక్స్ (Vtx)") : string("Vertex");
-        if (idx == 0) return te ? string("లగ్నం") : string("Lagna");
+        if (idx == 0)  return te ? string("లగ్నం") : string("Lagna");
         return te ? p.get_planet_name(idx) : string(p_names_full[idx]);
     };
 
@@ -12442,9 +12483,9 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         string name2 = get_p_name(c.p2, p2);
 
         // Physical planets maintain 5° orb horizon, mathematical Vertex restricted to 3° orb
-        if ( (c.sep <= 5.0 && c.p1 != IDX_VTX && c.p2 != IDX_VTX) || 
-             (c.sep <= 3.0 && (c.p1 == IDX_VTX || c.p2 == IDX_VTX)) ) {
-            tight_cols.push_back(c); 
+        if ((c.sep <= 5.0 && c.p1 != IDX_VTX && c.p2 != IDX_VTX) ||
+            (c.sep <= 3.0 && (c.p1 == IDX_VTX || c.p2 == IDX_VTX))) {
+            tight_cols.push_back(c);
         }
 
         if (html) {
@@ -12457,13 +12498,13 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     }
 
     if (!found) {
-        if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>%s</td></tr>\n", te?"ఎటువంటి గ్రహ కలయికలు లేవు.":"No planetary overlays found.");
-        else printf("%s\n", te?"ఎటువంటి గ్రహ కలయికలు లేవు.":"No planetary overlays found.");
+        if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>%s</td></tr>\n", te ? "ఎటువంటి గ్రహ కలయికలు లేవు." : "No planetary overlays found.");
+        else      printf("%s\n", te ? "ఎటువంటి గ్రహ కలయికలు లేవు." : "No planetary overlays found.");
     }
     if (html) printf("</table>\n");
-    else printf("-------------------------------------------------------------------------------------------------------------------------------------------------\n");
+    else      printf("-------------------------------------------------------------------------------------------------------------------------------------------------\n");
 
-	// =========================================================================
+    // =========================================================================
     // STANDALONE TABLE: MULTI-PLANET RASHI MIDPOINTS (ALL P1 & P2 PLANETS)
     // =========================================================================
     struct RashiPlanet {
@@ -12476,9 +12517,9 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
     auto add_chart_planets = [&](const JyotishaEngine& eng, const string& tag) {
         for (int idx = 0; idx <= 9; idx++) {
-            int r = eng.planet_rashis[idx];
+            double lon = get_varga_lon(eng, idx);
+            int r      = get_varga_rashi(eng, idx);
             if (r < 0 || r >= 12) continue;
-            double lon = eng.planet_lons[idx];
             double in_r = lon - (r * 30.0);
             if (in_r < 0.0 || in_r >= 30.0) in_r = fmod(lon + 360.0, 30.0);
             rashi_buckets[r].push_back({tag, get_p_name(idx, eng), in_r});
@@ -12498,9 +12539,10 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     };
 
     if (html) {
-        printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s</h3>",
+        printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s)</h3>",
                te ? "రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (Rashi Multi-Planet Midpoints)"
-                  : "Rashi Multi-Planet Midpoints (All P1 & P2 Planets per Rashi)");
+                  : "Rashi Multi-Planet Midpoints (All P1 & P2 Planets per Rashi)",
+               te ? v_tag_te.c_str() : v_tag_en.c_str());
         printf("<table class='data-table'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n",
                te ? "రాశి" : "Rashi",
                te ? "సంఖ్య" : "Count",
@@ -12510,9 +12552,11 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                te ? "రాశిలోని గ్రహాలు" : "Planets in Rashi (Sorted by Degree)");
     } else {
         printf("\n=================================================================================================================================================\n");
-        printf("=== %s ===\n",
-               te ? "రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (RASHI MULTI-PLANET MIDPOINTS)"
-                  : "RASHI MULTI-PLANET MIDPOINTS (ALL P1 & P2 PLANETS PER RASHI)");
+        if (te) {
+            printf("=== %s రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (MULTI-PLANET MIDPOINTS) ===\n", v_tag_te.c_str());
+        } else {
+            printf("=== %s MULTI-PLANET MIDPOINTS (ALL P1 & P2 PLANETS PER RASHI) ===\n", v_tag_en.c_str());
+        }
         printf("=================================================================================================================================================\n");
         printf("%-12s | %-3s | %-16s | %-16s | %-12s | %s\n",
                te ? "రాశి" : "Rashi",
@@ -12548,8 +12592,8 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
         string planet_list = "";
         for (size_t k = 0; k < bucket.size(); k++) {
-            int pd = (int)bucket[k].in_rashi;
-            int pm = (int)round((bucket[k].in_rashi - pd) * 60.0);
+            int pd = static_cast<int>(bucket[k].in_rashi);
+            int pm = static_cast<int>(round((bucket[k].in_rashi - pd) * 60.0));
             if (pm >= 60) { pm -= 60; pd += 1; }
             char pbuf[128];
             snprintf(pbuf, sizeof(pbuf), "%s:%s(%02d°%02d')",
@@ -12580,44 +12624,51 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     if (!any_rashi_mid) {
         if (html) printf("<tr><td colspan='6' style='text-align:center; color:#888;'>%s</td></tr>\n",
                          te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more planets.");
-        else printf("%s\n", te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more planets.");
+        else      printf("%s\n", te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more planets.");
     }
 
     if (html) printf("</table>\n");
-    else printf("-------------------------------------------------------------------------------------------------------------------------------------------------\n");
-	
+    else      printf("-------------------------------------------------------------------------------------------------------------------------------------------------\n");
+
     if (!has_timeframe) return;
 
     if (html) {
-        printf("<h3 style='color: var(--accent); margin-top: 35px; margin-bottom: 5px;'>%s</h3>", te ? "ఉమ్మడి కర్మ ప్రేరేపణలు (Mutual Destiny Triggers)" : "MUTUAL DESTINY TRIGGERS (Composite Synastry Activation)");
-        printf("<p style='color: #888; font-size: 14px; margin-top: 0; margin-bottom: 15px;'>%s</p>", te ? "క్రింది తేదీలలో గోచార గ్రహాలు మీ ఇద్దరి ఉమ్మడి కర్మ బిందువులను కచ్చితంగా తాకుతాయి, ఇది ఇద్దరి జీవితాల్లో ఏకకాలంలో బలమైన సంఘటనలను ప్రేరేపిస్తుంది." : "When heavy slow-moving transits cross the exact focal points of your tightest natal overlays (< 5° orb), they trigger unavoidable fated events for BOTH individuals simultaneously.");
+        printf("<h3 style='color: var(--accent); margin-top: 35px; margin-bottom: 5px;'>%s (%s)</h3>",
+               te ? "ఉమ్మడి కర్మ ప్రేరేపణలు (Mutual Destiny Triggers)" : "MUTUAL DESTINY TRIGGERS (Composite Synastry Activation)",
+               is_d9 ? (te ? "రాశి తుల్య నవాంశ" : "Rasi-Tulya-Navamsha: D1 Transits on D9 Points")
+                     : (te ? "D1 రాశి" : "D1 Rasi"));
+        printf("<p style='color: #888; font-size: 14px; margin-top: 0; margin-bottom: 15px;'>%s</p>",
+               te ? "క్రింది తేదీలలో గోచార గ్రహాలు మీ ఇద్దరి ఉమ్మడి కర్మ బిందువులను కచ్చితంగా తాకుతాయి, ఇది ఇద్దరి జీవితాల్లో ఏకకాలంలో బలమైన సంఘటనలను ప్రేరేపిస్తుంది."
+                  : "When heavy slow-moving D1 transits cross the exact focal points of your tightest overlays (< 5° orb), they trigger unavoidable fated events for BOTH individuals simultaneously.");
     } else {
         printf("\n============================================================================================================================\n");
-        printf("=== %s ===\n", te ? "ఉమ్మడి కర్మ ప్రేరేపణలు (MUTUAL DESTINY TRIGGERS)" : "MUTUAL DESTINY TRIGGERS (COMPOSITE SYNASTRY ACTIVATION)");
+        printf("=== %s (%s) ===\n",
+               te ? "ఉమ్మడి కర్మ ప్రేరేపణలు (MUTUAL DESTINY TRIGGERS)" : "MUTUAL DESTINY TRIGGERS (COMPOSITE SYNASTRY ACTIVATION)",
+               is_d9 ? "RASI-TULYA-NAVAMSHA: D1 TRANSITS ON D9 POINTS" : "D1 RASI");
         printf("============================================================================================================================\n");
-        printf("When heavy slow-moving transits cross the exact focal points of your tightest natal overlays (< 5° orb),\n");
+        printf("When heavy slow-moving D1 transits cross the exact focal points of your tightest %s overlays (< 5° orb),\n", is_d9 ? "D9" : "D1");
         printf("they trigger unavoidable fated events for BOTH individuals simultaneously.\n");
         printf("----------------------------------------------------------------------------------------------------------------------------\n");
     }
 
     if (tight_cols.empty()) {
         if (html) printf("<div style='padding: 15px; background: #2a2a35; border-radius: 6px; color: #aaa;'>No profound karmic tethers (tight overlays) found to trigger.</div>\n");
-        else printf("No profound karmic tethers (tight overlays) found to trigger.\n");
+        else      printf("No profound karmic tethers (tight overlays) found to trigger.\n");
         return;
     }
 
     double start_jd, end_jd;
     if (e_year > 0) {
         start_jd = swe_julday(s_year, (s_month > 0 ? s_month : 1), (s_day > 0 ? s_day : 1), 0.0 - p1.location.tz_offset, SE_GREG_CAL);
-        end_jd = swe_julday(e_year + 1, 1, 1, 0.0 - p1.location.tz_offset, SE_GREG_CAL);
+        end_jd   = swe_julday(e_year + 1, 1, 1, 0.0 - p1.location.tz_offset, SE_GREG_CAL);
     } else if (s_month > 0) {
         start_jd = swe_julday(s_year, s_month, (s_day > 0 ? s_day : 1), 0.0 - p1.location.tz_offset, SE_GREG_CAL);
         int next_m = (s_month == 12) ? 1 : s_month + 1;
         int next_y = (s_month == 12) ? s_year + 1 : s_year;
-        end_jd = swe_julday(next_y, next_m, 1, 0.0 - p1.location.tz_offset, SE_GREG_CAL);
+        end_jd   = swe_julday(next_y, next_m, 1, 0.0 - p1.location.tz_offset, SE_GREG_CAL);
     } else {
         start_jd = swe_julday(s_year, 1, 1, 0.0 - p1.location.tz_offset, SE_GREG_CAL);
-        end_jd = swe_julday(s_year + 1, 1, 1, 0.0 - p1.location.tz_offset, SE_GREG_CAL);
+        end_jd   = swe_julday(s_year + 1, 1, 1, 0.0 - p1.location.tz_offset, SE_GREG_CAL);
     }
 
     auto get_t_lon = [&](int p_idx, double jd) {
@@ -12640,41 +12691,45 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
     int sweep_planets[] = {3, 5, 7, 8, 9}; // Mars, Jupiter, Saturn, Rahu, Ketu
     for (int t_p : sweep_planets) {
-        double step = (t_p == 3) ? 0.5 : 1.0; 
+        double step = (t_p == 3) ? 0.5 : 1.0;
         for (const auto& c : tight_cols) {
-            
+
             vector<double> trigger_points;
             if (c.asp_name == "1st (Conjunction)") {
-                trigger_points.push_back(c.mid_pt); 
+                trigger_points.push_back(c.mid_pt);
+            } else if (dir_mode == 1) {
+                trigger_points.push_back(c.abs_d2); // P1 -> P2: activates receiving P2 point
+            } else if (dir_mode == 2) {
+                trigger_points.push_back(c.abs_d1); // P2 -> P1: activates receiving P1 point
             } else {
-                trigger_points.push_back(c.abs_d1); // Detonates via P1's physical anchor
-                trigger_points.push_back(c.abs_d2); // Detonates via P2's physical anchor
+                trigger_points.push_back(c.abs_d1); // Bidirectional: activates P1 anchor
+                trigger_points.push_back(c.abs_d2); // Bidirectional: activates P2 anchor
             }
 
             for (double target_lon : trigger_points) {
                 for (double jd = start_jd; jd <= end_jd; jd += step) {
                     double t_lon = get_t_lon(t_p, jd);
-                    if (get_dist(t_lon, target_lon) <= 2.0) { 
-                        
+                    if (get_dist(t_lon, target_lon) <= 2.0) {
+
                         double cur = jd;
                         double step_ref = 1.0 / 24.0;
-                        while(get_dist(get_t_lon(t_p, cur), target_lon) <= 2.0 && jd - cur < 30.0) cur -= step_ref;
+                        while (get_dist(get_t_lon(t_p, cur), target_lon) <= 2.0 && jd - cur < 30.0) cur -= step_ref;
                         double e_in = cur + step_ref;
-                        
+
                         cur = jd;
-                        while(get_dist(get_t_lon(t_p, cur), target_lon) <= 2.0 && cur - jd < 30.0) cur += step_ref;
+                        while (get_dist(get_t_lon(t_p, cur), target_lon) <= 2.0 && cur - jd < 30.0) cur += step_ref;
                         double e_out = cur - step_ref;
-                        
+
                         double e_peak = e_in; double min_d = 999.0;
-                        for(double d = e_in; d <= e_out; d += step_ref) {
+                        for (double d = e_in; d <= e_out; d += step_ref) {
                             double dist = get_dist(get_t_lon(t_p, d), target_lon);
-                            if(dist < min_d) { min_d = dist; e_peak = d; }
+                            if (dist < min_d) { min_d = dist; e_peak = d; }
                         }
 
                         if (e_peak >= start_jd && e_peak <= end_jd) {
                             mutual_hits.push_back({e_peak, t_p, c, target_lon});
                         }
-                        jd = e_out + step; 
+                        jd = e_out + step;
                     }
                 }
             }
@@ -12696,7 +12751,9 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
     if (html) {
         printf("<table class='data-table'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n",
-               te?"ఖచ్చితమైన తేదీ":"Peak Date", te?"గోచార గ్రహం":"Transit Planet", te?"బంధం (Overlay)":"Activates Overlay", te?"మధ్య బిందువు":"Target Midpoint", te?"కర్మ ప్రభావం":"Archetypal Effect");
+               te ? "ఖచ్చితమైన తేదీ" : "Peak Date", te ? "గోచార గ్రహం" : "Transit Planet",
+               te ? "బంధం (Overlay)" : "Activates Overlay", te ? "మధ్య బిందువు" : "Target Midpoint",
+               te ? "కర్మ ప్రభావం" : "Archetypal Effect");
     } else {
         printf("%-12s | %-12s | %-36s | %-15s | %-45s\n", "Peak Date", "Transit", "Activates Overlay", "Target Midpoint", "Archetypal Effect");
         printf("----------------------------------------------------------------------------------------------------------------------------\n");
@@ -12707,43 +12764,42 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
         string p1_n = get_p_name(hit.c.p1, p1);
         string p2_n = get_p_name(hit.c.p2, p2);
-        
+
         string clean_asp = hit.c.asp_name;
         size_t pos = clean_asp.find(" (");
         if (pos != string::npos) clean_asp = clean_asp.substr(0, pos);
-        
-        string overlay = "P1 " + p1_n + " + P2 " + p2_n + " [" + clean_asp + "]";
 
+        string overlay = "P1 " + p1_n + " + P2 " + p2_n + " [" + clean_asp + "]";
         string mid_str = format_deg(hit.target_lon);
 
         string effect_en, effect_te, color;
-        if (hit.t_planet == 5) { effect_en = "Mutual Expansion, Blessing & Growth"; effect_te = "పరస్పర వృద్ధి, వివాహం లేదా శుభకార్యం"; color = "#2ecc71"; }
-        else if (hit.t_planet == 7) { effect_en = "Heavy Reality Check & Deep Commitment"; effect_te = "కర్మ పరిపక్వత, వాస్తవికత & బలమైన స్థిరత్వం"; color = "#3498db"; }
-        else if (hit.t_planet == 8) { effect_en = "Sudden Fated Shift & Mutual Obsession"; effect_te = "ఆకస్మిక విధి మలుపు & తీవ్రమైన ఆకర్షణ/మార్పు"; color = "#9b59b6"; }
-        else if (hit.t_planet == 9) { effect_en = "Spiritual Detachment & Letting Go"; effect_te = "ఆధ్యాత్మిక విరక్తి, దూరమవ్వడం లేదా కర్మ విముక్తి"; color = "#95a5a6"; }
-        else if (hit.t_planet == 3) { effect_en = "Intense Friction & Passion Trigger"; effect_te = "తీవ్రమైన ఘర్షణ, ఉద్వేగం & తక్షణ ప్రేరేపణ"; color = "#e74c3c"; }
+        if (hit.t_planet == 5)      { effect_en = "Mutual Expansion, Blessing & Growth";    effect_te = "పరస్పర వృద్ధి, వివాహం లేదా శుభకార్యం";      color = "#2ecc71"; }
+        else if (hit.t_planet == 7) { effect_en = "Heavy Reality Check & Deep Commitment";  effect_te = "కర్మ పరిపక్వత, వాస్తవికత & బలమైన స్థిరత్వం"; color = "#3498db"; }
+        else if (hit.t_planet == 8) { effect_en = "Sudden Fated Shift & Mutual Obsession";  effect_te = "ఆకస్మిక విధి మలుపు & తీవ్రమైన ఆకర్షణ/మార్పు"; color = "#9b59b6"; }
+        else if (hit.t_planet == 9) { effect_en = "Spiritual Detachment & Letting Go";      effect_te = "ఆధ్యాత్మిక విరక్తి, దూరమవ్వడం లేదా కర్మ విముక్తి"; color = "#95a5a6"; }
+        else if (hit.t_planet == 3) { effect_en = "Intense Friction & Passion Trigger";     effect_te = "తీవ్రమైన ఘర్షణ, ఉద్వేగం & తక్షణ ప్రేరేపణ";    color = "#e74c3c"; }
 
         int y, m, d; double jut;
-        swe_revjul(hit.e_peak + (p1.location.tz_offset/24.0), SE_GREG_CAL, &y, &m, &d, &jut);
+        swe_revjul(hit.e_peak + (p1.location.tz_offset / 24.0), SE_GREG_CAL, &y, &m, &d, &jut);
         char date_buf[32]; snprintf(date_buf, sizeof(date_buf), "%02d/%02d/%04d", d, m, y);
         string date_str = string(date_buf);
 
         if (html) {
             printf("<tr><td><b>%s</b></td><td><b style='color:%s;'>%s</b></td><td>%s</td><td>%s</td><td>%s</td></tr>\n",
-                   date_str.c_str(), color.c_str(), t_name.c_str(), overlay.c_str(), mid_str.c_str(), te?effect_te.c_str():effect_en.c_str());
+                   date_str.c_str(), color.c_str(), t_name.c_str(), overlay.c_str(), mid_str.c_str(), te ? effect_te.c_str() : effect_en.c_str());
         } else {
             printf("%-12s | %-12s | %-36s | %-15s | %-45s\n",
-                   date_str.c_str(), t_name.c_str(), overlay.c_str(), mid_str.c_str(), te?effect_te.c_str():effect_en.c_str());
+                   date_str.c_str(), t_name.c_str(), overlay.c_str(), mid_str.c_str(), te ? effect_te.c_str() : effect_en.c_str());
         }
     }
 
     if (filtered_hits.empty()) {
-        if (html) printf("<tr><td colspan='5' style='text-align:center; color:#888;'>%s</td></tr>\n", te?"ఈ సమయంలో రెండు జాతకాలను సమకాలీకరించే (కలిపే) ఖచ్చితమైన కాస్మిక్ ఈవెంట్స్ ఏవీ లేవు.":"No major mutual destiny triggers found in this timeframe.");
-        else printf("%s\n", te?"ఈ సమయంలో రెండు జాతకాలను సమకాలీకరించే ఖచ్చితమైన కాస్మిక్ ఈవెంట్స్ ఏవీ లేవు.":"No major mutual destiny triggers found in this timeframe.");
+        if (html) printf("<tr><td colspan='5' style='text-align:center; color:#888;'>%s</td></tr>\n", te ? "ఈ సమయంలో రెండు జాతకాలను సమకాలీకరించే (కలిపే) ఖచ్చితమైన కాస్మిక్ ఈవెంట్స్ ఏవీ లేవు." : "No major mutual destiny triggers found in this timeframe.");
+        else      printf("%s\n", te ? "ఈ సమయంలో రెండు జాతకాలను సమకాలీకరించే (కలిపే) ఖచ్చితమైన కాస్మిక్ ఈవెంట్స్ ఏవీ లేవు." : "No major mutual destiny triggers found in this timeframe.");
     }
 
     if (html) printf("</table>\n");
-    else printf("----------------------------------------------------------------------------------------------------------------------------\n");
+    else      printf("----------------------------------------------------------------------------------------------------------------------------\n");
 }
 
 void calculate_synastry(const JyotishaEngine& p1, const JyotishaEngine& p2, string g1 = "", string g2 = "") {
@@ -14108,8 +14164,9 @@ GLOBAL FLAGS (can be placed anywhere in the command):
 --------------------------------------------------------------------------------------------------------
   collision <planet> [D<n>] <Y> [M] [D]
                         Single-chart transit collision scanner
-  collision <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [Y | Y1 Y2 | Y M D [Y2]]
-                        Synastry natal overlays + Cross-Transit Destiny Sweeper
+  collision <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [D9|both] [P1|P2] [Y | Y1 Y2 | Y M D [Y2]]
+                        Synastry overlays & Rashi midpoints (D1 default, 'D9' Navamsha, or 'both';
+                        'P1' = P1->P2 only, 'P2' = P2->P1 only) + Cross-Transit Destiny Sweeper
   match <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [M|F M|F]
                         Ashtakoota & directional synastry compatibility
   match_predict <StartY> <EndY> <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [M|F M|F]
@@ -14427,57 +14484,84 @@ int main(int argc, char *argv[]) {
         else if (strcasecmp(cmd.c_str(), "collision") == 0) {
             if (clean_argc >= 10) {
                 // If 9th arg starts with a digit, it's Chart 2 Year -> Synastry mode!
-                if (isdigit(clean_argv[9][0])) {
+                if (isdigit(static_cast<unsigned char>(clean_argv[9][0]))) {
                     if (clean_argc >= 16) {
                         int m_y = stoi(clean_argv[9]), m_m = stoi(clean_argv[10]), m_d = stoi(clean_argv[11]);
                         int m_h = stoi(clean_argv[12]), m_min = stoi(clean_argv[13]), m_s = stoi(clean_argv[14]);
                         string m_city = clean_argv[15];
-                        
-                        auto it2 = find_if(city_db.begin(), city_db.end(), [&](const City& c) { return strcasecmp(c.name.c_str(), m_city.c_str()) == 0; });
+
+                        auto it2 = find_if(city_db.begin(), city_db.end(), [&](const City& c) {
+                            return strcasecmp(c.name.c_str(), m_city.c_str()) == 0;
+                        });
                         if (it2 == city_db.end()) { printf("Error: Person 2 City '%s' not found.\n", m_city.c_str()); return 1; }
-                        
+
                         JyotishaEngine p2_engine(m_y, m_m, m_d, m_h, m_min, m_s, *it2, json_mode, telugu_ui, html_ui, use_savana, use_true_node);
                         p2_engine.calculate_chart();
-                        
-                        // Parse the trailing timeframe parameters (Cross-Transit Destiny Sweeper)
-                        int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
-                        bool has_timeframe = false;
 
-                        if (clean_argc == 17) { 
-                            s_year = stoi(clean_argv[16]);
-                            has_timeframe = true;
-                        } else if (clean_argc == 18) { 
-                            s_year = stoi(clean_argv[16]);
-                            int arg2 = stoi(clean_argv[17]);
-                            if (arg2 > 1000) e_year = arg2; else s_month = arg2;
-                            has_timeframe = true;
-                        } else if (clean_argc >= 19) { 
-                            s_year = stoi(clean_argv[16]);
-                            s_month = stoi(clean_argv[17]);
-                            s_day = stoi(clean_argv[18]);
-                            has_timeframe = true;
-                            if (clean_argc >= 20) e_year = stoi(clean_argv[19]);
-                        }
+                        // Parse optional D1/D9/both + P1/P2 direction flags + trailing numeric timeframe parameters
+                        bool req_d1 = false, req_d9 = false;
+                        bool req_p1 = false, req_p2 = false;
+                        vector<int> time_nums;
 
-                        string timeframe = "";
-                        if (has_timeframe) {
-                            timeframe = "Target Tracking Horizon: ";
-                            for (int i = 16; i < clean_argc; i++) {
-                                timeframe += clean_argv[i];
-                                if (i < clean_argc - 1) timeframe += " ";
+                        for (int i = 16; i < clean_argc; i++) {
+                            string tok = clean_argv[i];
+                            if (strcasecmp(tok.c_str(), "d9") == 0 || strcasecmp(tok.c_str(), "--d9") == 0 ||
+                                strcasecmp(tok.c_str(), "navamsha") == 0 || strcasecmp(tok.c_str(), "navamsa") == 0) {
+                                req_d9 = true;
+                            } else if (strcasecmp(tok.c_str(), "d1") == 0 || strcasecmp(tok.c_str(), "--d1") == 0) {
+                                req_d1 = true;
+                            } else if (strcasecmp(tok.c_str(), "both") == 0 || strcasecmp(tok.c_str(), "d1+d9") == 0 ||
+                                       strcasecmp(tok.c_str(), "all") == 0) {
+                                req_d1 = true; req_d9 = true;
+                            } else if (strcasecmp(tok.c_str(), "p1") == 0 || strcasecmp(tok.c_str(), "--p1") == 0 ||
+                                       strcasecmp(tok.c_str(), "p1->p2") == 0) {
+                                req_p1 = true;
+                            } else if (strcasecmp(tok.c_str(), "p2") == 0 || strcasecmp(tok.c_str(), "--p2") == 0 ||
+                                       strcasecmp(tok.c_str(), "p2->p1") == 0) {
+                                req_p2 = true;
+                            } else if (!tok.empty() && isdigit(static_cast<unsigned char>(tok[0]))) {
+                                time_nums.push_back(stoi(tok));
                             }
                         }
-                        
-                        if (!timeframe.empty()) {
-                            if (html_ui) printf("<p style='color:#f1c40f; font-weight:bold; margin-top:20px; margin-bottom:0;'>%s</p>", timeframe.c_str());
-                            else printf("\n[%s]\n", timeframe.c_str());
+                        if (!req_d1 && !req_d9) req_d1 = true; // Default: D1 only
+
+                        int dir_mode = 0; // 0 = Both, 1 = P1 -> P2 only, 2 = P2 -> P1 only
+                        if (req_p1 && !req_p2) dir_mode = 1;
+                        else if (req_p2 && !req_p1) dir_mode = 2;
+
+                        int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
+                        bool has_timeframe = !time_nums.empty();
+
+                        if (time_nums.size() == 1) {
+                            s_year = time_nums[0];
+                        } else if (time_nums.size() == 2) {
+                            s_year = time_nums[0];
+                            if (time_nums[1] > 1000) e_year = time_nums[1];
+                            else s_month = time_nums[1];
+                        } else if (time_nums.size() >= 3) {
+                            s_year  = time_nums[0];
+                            s_month = time_nums[1];
+                            s_day   = time_nums[2];
+                            if (time_nums.size() >= 4) e_year = time_nums[3];
                         }
 
-                        calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe);
+                        if (has_timeframe) {
+                            string timeframe = "Target Tracking Horizon: ";
+                            for (size_t k = 0; k < time_nums.size(); k++) {
+                                timeframe += to_string(time_nums[k]);
+                                if (k + 1 < time_nums.size()) timeframe += " ";
+                            }
+                            if (html_ui) printf("<p style='color:#f1c40f; font-weight:bold; margin-top:20px; margin-bottom:0;'>%s</p>", timeframe.c_str());
+                            else         printf("\n[%s]\n", timeframe.c_str());
+                        }
+
+                        if (req_d1) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 1, dir_mode);
+                        if (req_d9) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 9, dir_mode);
                     } else {
                         printf("Error: Synastry collision requires Person 2 details.\n");
-                        printf("Usage: collision <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [Target Year/Range]\n");
+                        printf("Usage: collision <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [D9|both] [P1|P2] [Target Year/Range]\n");
                     }
+					
                 } else {
                     // It's a word (e.g., "sun", "jupiter"), so run the original Single Chart Transit Collision
                     string col_planet = clean_argv[9];

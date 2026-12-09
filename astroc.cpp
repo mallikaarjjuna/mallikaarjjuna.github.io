@@ -4504,10 +4504,19 @@ void analyze_auspiciousness(int lagna_rasi, int* p_rasi) {
         }
     }
 
-void search_exact_degree(string planet_name, string sign_name, int deg, int min, int sec, int search_year, int search_month, int search_day = 0) {
+void search_exact_degree(string planet_name, string sign_name, int deg, int min, int sec,
+                             int search_year, int search_month, int search_day = 0, int end_year = 0) {
+        if (search_month > 12 && end_year == 0) {
+            end_year = search_month;
+            search_month = 0;
+        }
+        if (search_year > 0 && end_year > 0 && end_year < search_year) {
+            std::swap(search_year, end_year);
+        }
+
         string p_lower = planet_name;
         transform(p_lower.begin(), p_lower.end(), p_lower.begin(), ::tolower);
-        
+
         vector<int> p_indices;
         if (p_lower == "all") {
             for (int i = 1; i <= 9; i++) p_indices.push_back(i); // Loop all standard physical planets + nodes
@@ -4524,11 +4533,15 @@ void search_exact_degree(string planet_name, string sign_name, int deg, int min,
 
         double start_jd, end_jd;
         string scope_str = "";
-        
-        if (search_year > 0 && search_month > 0 && search_day > 0) {
+
+        if (search_year > 0 && end_year > 0) {
+            start_jd = swe_julday(search_year, 1, 1, 0.0 - location.tz_offset, SE_GREG_CAL);
+            end_jd = swe_julday(end_year + 1, 1, 1, 0.0 - location.tz_offset, SE_GREG_CAL);
+            scope_str = "Years: " + to_string(search_year) + " - " + to_string(end_year);
+        } else if (search_year > 0 && search_month > 0 && search_day > 0) {
             start_jd = swe_julday(search_year, search_month, search_day, 0.0 - location.tz_offset, SE_GREG_CAL);
             end_jd = start_jd + 1.0;
-            char buf[64]; snprintf(buf, sizeof(buf), "Exact Day: %02d/%02d/%04d", search_day, search_month, search_year);
+            char buf[96]; snprintf(buf, sizeof(buf), "Exact Day: %02d/%02d/%04d", search_day, search_month, search_year);
             scope_str = string(buf);
         } else if (search_year > 0 && search_month > 0) {
             start_jd = swe_julday(search_year, search_month, 1, 0.0 - location.tz_offset, SE_GREG_CAL);
@@ -4544,12 +4557,12 @@ void search_exact_degree(string planet_name, string sign_name, int deg, int min,
             if (p_indices[0] == 0 || p_indices[0] == 2 || p_indices[0] == 10) {
                 int y, m, d; double jut;
                 swe_revjul(tjd_ut + (location.tz_offset / 24.0), SE_GREG_CAL, &y, &m, &d, &jut);
-                start_jd = swe_julday(y, m, d, 0.0 - location.tz_offset, SE_GREG_CAL); 
-                end_jd = start_jd + 1.0; 
-                char buf[64]; snprintf(buf, sizeof(buf), "Base Day: %02d/%02d/%04d", d, m, y);
+                start_jd = swe_julday(y, m, d, 0.0 - location.tz_offset, SE_GREG_CAL);
+                end_jd = start_jd + 1.0;
+                char buf[96]; snprintf(buf, sizeof(buf), "Base Day: %02d/%02d/%04d", d, m, y);
                 scope_str = string(buf);
             } else {
-                start_jd = tjd_ut; 
+                start_jd = tjd_ut;
                 end_jd = start_jd + (120.0 * TRUE_SIDEREAL_YEAR);
                 scope_str = "LIFESPAN (120 Years)";
             }
@@ -4568,57 +4581,56 @@ void search_exact_degree(string planet_name, string sign_name, int deg, int min,
         vector<ExactHit> hits_list;
 
         for (int p_idx : p_indices) {
-            double step = 1.0; 
-            if (p_idx == 0 || p_idx == 10) step = 1.0 / 1440.0; // Fast movers: step by 1 min to prevent missing crossing
-            else if (p_idx == 2) step = 0.25;      // Moon moves medium
-            
+            double step = 1.0;
+            if (p_idx == 0 || p_idx == 10) step = 1.0 / 1440.0; // Fast movers: step by 1 min
+            else if (p_idx == 2) step = 0.25;                   // Moon moves medium
+
             for (double jd = start_jd; jd < end_jd; jd += step) {
                 double lon1 = get_planet_lon_on_jd(p_idx, jd);
                 double lon2 = get_planet_lon_on_jd(p_idx, jd + step);
-                
+
                 double d1 = fmod(lon1 - target_lon + 360.0, 360.0); if (d1 > 180.0) d1 -= 360.0;
                 double d2 = fmod(lon2 - target_lon + 360.0, 360.0); if (d2 > 180.0) d2 -= 360.0;
-                
-                if (d1 * d2 <= 0.0 && std::abs(d1) < 15.0) { 
-                    
+
+                if (d1 * d2 <= 0.0 && std::abs(d1) < 15.0) {
                     double t_low = jd, t_high = jd + step;
-                    for (int iter = 0; iter < 40; iter++) { 
+                    for (int iter = 0; iter < 40; iter++) {
                         double t_mid = (t_low + t_high) / 2.0;
                         double lon_mid = get_planet_lon_on_jd(p_idx, t_mid);
-                        
+
                         double d_mid = fmod(lon_mid - target_lon + 360.0, 360.0); if (d_mid > 180.0) d_mid -= 360.0;
-                        
+
                         if (d1 * d_mid <= 0.0) {
-                            t_high = t_mid; 
+                            t_high = t_mid;
                         } else {
-                            t_low = t_mid; 
+                            t_low = t_mid;
                             d1 = d_mid;
                         }
                     }
-                    
+
                     double exact_jd = (t_low + t_high) / 2.0;
-                    
+                    if (exact_jd < start_jd || exact_jd >= end_jd) continue;
+
                     double d_move = fmod(lon2 - lon1 + 360.0, 360.0);
                     if (d_move > 180.0) d_move -= 360.0;
                     string dir = (d_move < 0) ? "Retrograde (Vakra)" : "Direct (Margi)";
-                    
+
                     string impact = "Neutral";
-                    for(int n=1; n<=9; n++) {
+                    for (int n = 1; n <= 9; n++) {
                         if (std::abs(fmod(planet_lons[n], 360.0) - target_lon) < 2.0) {
                             impact = (natal_scores[n] < 0) ? "URGENT HIT (" + string(p_names_full[n]) + ")" : "OPPORTUNITY (" + string(p_names_full[n]) + ")";
                         }
                     }
-                    // Include Vertex in natal aspect check
                     if (std::abs(fmod(planet_lons[10], 360.0) - target_lon) < 2.0) {
-                         impact = "FATED VERTEX HIT";
+                        impact = "FATED VERTEX HIT";
                     }
 
                     hits_list.push_back({exact_jd, p_idx, dir, impact});
                 }
             }
         }
-        
-        sort(hits_list.begin(), hits_list.end(), [](const ExactHit& a, const ExactHit& b){ return a.jd < b.jd; });
+
+        sort(hits_list.begin(), hits_list.end(), [](const ExactHit& a, const ExactHit& b) { return a.jd < b.jd; });
 
         for (const auto& h : hits_list) {
             string p_print_name = (h.p_idx == 0) ? (telugu_mode ? "లగ్నం" : "Lagna") : (h.p_idx == 10) ? (telugu_mode ? "వర్టెక్స్" : "Vertex") : string(p_names_full[h.p_idx]);
@@ -4628,11 +4640,19 @@ void search_exact_degree(string planet_name, string sign_name, int deg, int min,
         if (hits_list.empty()) printf("No events found in the specified timeframe.\n");
         printf("---------------------------------------------------------------------------------------------------\n");
     }
-	
-void search_dual_exact_degree(string p1_name, string s1_name, int d1, int min1, int sec1, 
-                                  string p2_name, string s2_name, int d2, int min2, int sec2, 
-                                  int search_year, int search_month = 0) {
+
+void search_dual_exact_degree(string p1_name, string s1_name, int d1, int min1, int sec1,
+                                  string p2_name, string s2_name, int d2, int min2, int sec2,
+                                  int search_year, int search_month = 0, int end_year = 0) {
         if (json_mode) return;
+
+        if (search_month > 12 && end_year == 0) {
+            end_year = search_month;
+            search_month = 0;
+        }
+        if (search_year > 0 && end_year > 0 && end_year < search_year) {
+            std::swap(search_year, end_year);
+        }
 
         int p1_idx = get_planet_idx(p1_name);
         int s1_idx = get_rashi_idx(s1_name);
@@ -4649,8 +4669,12 @@ void search_dual_exact_degree(string p1_name, string s1_name, int d1, int min1, 
 
         double start_jd, end_jd;
         string scope_str = "";
-        
-        if (search_month > 0) {
+
+        if (end_year > 0) {
+            start_jd = swe_julday(search_year, 1, 1, 0.0 - location.tz_offset, SE_GREG_CAL);
+            end_jd = swe_julday(end_year + 1, 1, 1, 0.0 - location.tz_offset, SE_GREG_CAL);
+            scope_str = "Years: " + to_string(search_year) + " - " + to_string(end_year);
+        } else if (search_month > 0) {
             start_jd = swe_julday(search_year, search_month, 1, 0.0 - location.tz_offset, SE_GREG_CAL);
             int next_m = search_month == 12 ? 1 : search_month + 1;
             int next_y = search_month == 12 ? search_year + 1 : search_year;
@@ -4685,41 +4709,47 @@ void search_dual_exact_degree(string p1_name, string s1_name, int d1, int min1, 
 
         struct DualHit { double jd; double orb1; double orb2; double total_orb; };
         vector<DualHit> hits;
-        
+
         bool in_zone = false;
         DualHit best_in_zone;
-        
-        // Sweep the entire timeframe minute-by-minute
-        double step = 1.0 / 1440.0; 
-        
-        for (double jd = start_jd; jd < end_jd; jd += step) {
+
+        // Adaptive sweep: coarse step outside ±9° buffer, 1-minute precision inside hit zone
+        const double fine_step = 1.0 / 1440.0;
+        bool has_fast_point = (p1_idx == 0 || p1_idx == 10 || p2_idx == 0 || p2_idx == 10);
+        double coarse_step = has_fast_point ? fine_step : ((p1_idx == 2 || p2_idx == 2) ? (1.0 / 24.0) : 0.5);
+
+        double jd = start_jd;
+        while (jd < end_jd) {
             double lon1 = get_planet_lon_on_jd(p1_idx, jd);
             double lon2 = get_planet_lon_on_jd(p2_idx, jd);
-            
+
             double orb1 = get_dist(lon1, target_lon1);
             double orb2 = get_dist(lon2, target_lon2);
             double total_orb = orb1 + orb2;
-            
+
             // Hit Zone: Both planets must be within 5 degrees of their target simultaneously
             if (orb1 <= 5.0 && orb2 <= 5.0) {
                 if (!in_zone) {
                     in_zone = true;
                     best_in_zone = {jd, orb1, orb2, total_orb};
-                } else {
-                    if (total_orb < best_in_zone.total_orb) { // Track the absolute closest moment
-                        best_in_zone = {jd, orb1, orb2, total_orb};
-                    }
+                } else if (total_orb < best_in_zone.total_orb) {
+                    best_in_zone = {jd, orb1, orb2, total_orb};
                 }
+                jd += fine_step;
             } else {
                 if (in_zone) {
                     hits.push_back(best_in_zone);
                     in_zone = false;
                 }
+                if (!has_fast_point && orb1 <= 9.0 && orb2 <= 9.0) {
+                    jd += fine_step;
+                } else {
+                    jd += coarse_step;
+                }
             }
         }
         if (in_zone) hits.push_back(best_in_zone);
 
-        // Sort the hits to show the tightest alignments first
         sort(hits.begin(), hits.end(), [](const DualHit& a, const DualHit& b) {
             return a.total_orb < b.total_orb;
         });
@@ -4730,14 +4760,14 @@ void search_dual_exact_degree(string p1_name, string s1_name, int d1, int min1, 
             int s = (int)round((((orb - d) * 60.0) - m) * 60.0);
             if (s >= 60) { s -= 60; m += 1; }
             if (m >= 60) { m -= 60; d += 1; }
-            char buf[32]; snprintf(buf, sizeof(buf), "%02d° %02d'%02d\"", d, m, s);
+            char buf[64]; snprintf(buf, sizeof(buf), "%02d° %02d'%02d\"", d, m, s);
             return string(buf);
         };
 
         int count = 0;
         for (const auto& h : hits) {
-            if (count++ >= 15) break; // Print the top 15 closest alignments
-            
+            if (count++ >= 15) break;
+
             string status = "";
             string color = "\033[0m";
             if (h.total_orb <= 0.1) { status = "⭐ EXACT MATCH (Perfect)"; color = "\033[1;32m"; }
@@ -4747,12 +4777,12 @@ void search_dual_exact_degree(string p1_name, string s1_name, int d1, int min1, 
 
             if (html_mode) {
                 string html_col = (h.total_orb <= 1.0) ? "#2ecc71" : ((h.total_orb <= 3.0) ? "#f1c40f" : "#3498db");
-                printf("<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td><b style='color:%s;'>%s</b></td><td>%s</td></tr>\n", 
-                       jd_to_string(h.jd).c_str(), format_orb(h.orb1).c_str(), format_orb(h.orb2).c_str(), 
+                printf("<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td><b style='color:%s;'>%s</b></td><td>%s</td></tr>\n",
+                       jd_to_string(h.jd).c_str(), format_orb(h.orb1).c_str(), format_orb(h.orb2).c_str(),
                        html_col.c_str(), format_orb(h.total_orb).c_str(), status.c_str());
             } else {
-                printf("%-20s | %-20s | %-20s | %s%-18s\033[0m | %-20s\n", 
-                       jd_to_string(h.jd).c_str(), format_orb(h.orb1).c_str(), format_orb(h.orb2).c_str(), 
+                printf("%-20s | %-20s | %-20s | %s%-18s\033[0m | %-20s\n",
+                       jd_to_string(h.jd).c_str(), format_orb(h.orb1).c_str(), format_orb(h.orb2).c_str(),
                        color.c_str(), format_orb(h.total_orb).c_str(), status.c_str());
             }
         }
@@ -4761,7 +4791,7 @@ void search_dual_exact_degree(string p1_name, string s1_name, int d1, int min1, 
             if (html_mode) printf("<tr><td colspan='5' style='text-align:center; color:#e74c3c;'>No simultaneous alignments found within a 5° tolerance.</td></tr>\n");
             else printf("No simultaneous alignments found within a 5° tolerance in this timeframe.\n");
         }
-        
+
         if (html_mode) printf("</table>\n");
         else printf("------------------------------------------------------------------------------------------------------------------------------------------\n");
     }
@@ -12275,7 +12305,9 @@ void analyze_spouse_age_gap(bool is_female = false, bool gender_provided = false
 
 void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngine& p2,
                                    int s_year, int s_month, int s_day, int e_year,
-                                   bool has_timeframe, int varga_num = 1, int dir_mode = 0) {
+                                   bool has_timeframe, int varga_num = 1, int dir_mode = 0,
+                                   const JyotishaEngine* p3 = nullptr, double p3_orb = 2.0,
+                                   bool show_drishti_field = false) {
     bool html = p1.html_mode;
     bool te = p1.telugu_mode;
     const int IDX_VTX = 10;
@@ -12287,7 +12319,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     string v_tag_te = is_d9 ? "D9 నవాంశ" : "D1 రాశి";
     string dir_tag_en = (dir_mode == 1) ? "P1 -> P2 ONLY" : ((dir_mode == 2) ? "P2 -> P1 ONLY" : "FULL RASHI MATCH ASPECTS");
     string dir_tag_te = (dir_mode == 1) ? "P1 -> P2 మాత్రమే" : ((dir_mode == 2) ? "P2 -> P1 మాత్రమే" : "పరస్పర దృష్టులు");
-	
+
     auto get_varga_lon = [&](const JyotishaEngine& eng, int idx) -> double {
         double base = fmod(eng.planet_lons[idx], 360.0);
         if (base < 0.0) base += 360.0;
@@ -12304,37 +12336,17 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         return static_cast<int>(get_varga_lon(eng, idx) / 30.0) % 12;
     };
 
-    if (html) {
-        printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s — %s)</h3>",
-               te ? "జాతకాల మధ్య గ్రహ కలయికలు (Synastry Overlays)" : "Synastry Overlays (Cross-Aspects & Conjunctions)",
-               te ? v_tag_te.c_str() : v_tag_en.c_str(),
-               te ? dir_tag_te.c_str() : dir_tag_en.c_str());
-        printf("<table class='data-table'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n",
-               te ? "వ్యక్తి 1 గ్రహం" : "Person 1 Planet",
-               te ? "వ్యక్తి 2 గ్రహం" : "Person 2 Planet",
-               te ? (is_d9 ? "P1 D9 స్థానం" : "P1 స్థానం") : (is_d9 ? "P1 D9 Position" : "P1 Position"),
-               te ? (is_d9 ? "P2 D9 స్థానం" : "P2 స్థానం") : (is_d9 ? "P2 D9 Position" : "P2 Position"),
-               te ? "దృష్టి/కలయిక" : "Aspect Type",
-               te ? "వ్యత్యాసం (Orb)" : "Separation",
-               te ? "మధ్య బిందువు" : "Target Midpoint");
-    } else {
-        printf("\n=================================================================================================================================================\n");
-        if (te) {
-            printf("=== జాతకాల మధ్య గ్రహ కలయికలు — %s (%s) ===\n", v_tag_te.c_str(), dir_tag_te.c_str());
-        } else {
-            printf("=== SYNASTRY %s OVERLAYS (%s) ===\n", v_tag_en.c_str(), dir_tag_en.c_str());
-        }
-        printf("=================================================================================================================================================\n");
-        printf("%-15s | %-15s | %-16s | %-16s | %-22s | %-12s | %-18s\n",
-               te ? "P1 గ్రహం" : "P1 Planet",
-               te ? "P2 గ్రహం" : "P2 Planet",
-               te ? (is_d9 ? "P1 D9 స్థానం" : "P1 స్థానం") : (is_d9 ? "P1 D9 Position" : "P1 Position"),
-               te ? (is_d9 ? "P2 D9 స్థానం" : "P2 స్థానం") : (is_d9 ? "P2 D9 Position" : "P2 Position"),
-               te ? "దృష్టి/కలయిక" : "Aspect Type",
-               te ? "వ్యత్యాసం (Orb)" : "Separation",
-               te ? "మధ్య బిందువు" : "Target Midpoint");
-        printf("-------------------------------------------------------------------------------------------------------------------------------------------------\n");
-    }
+    // Signed shortest arc in (-180, +180]: negative if lon < target_lon, positive if lon > target_lon
+    auto signed_diff_360 = [](double lon, double target_lon) {
+        return fmod(lon - target_lon + 540.0, 360.0) - 180.0;
+    };
+
+    auto pad_utf8 = [](const string& s, size_t width) {
+        size_t vis_len = 0;
+        for (unsigned char c : s) if ((c & 0xC0) != 0x80) vis_len++;
+        if (vis_len >= width) return s;
+        return s + string(width - vis_len, ' ');
+    };
 
     auto format_deg = [&p1](double decimal_degrees) {
         double norm = fmod(decimal_degrees, 360.0);
@@ -12354,7 +12366,28 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         int m = static_cast<int>(f_deg * 60.0); int s = static_cast<int>(round((f_deg * 60.0 - m) * 60.0));
         if (s >= 60) { s -= 60; m += 1; }
         if (m >= 60) { m -= 60; d += 1; }
-        char buf[32]; snprintf(buf, sizeof(buf), "%02d° %02d'%02d\"", d, m, s);
+        char buf[64]; snprintf(buf, sizeof(buf), "%02d° %02d'%02d\"", d, m, s);
+        return string(buf);
+    };
+
+    auto format_orb_short = [](double orb) {
+        int d = static_cast<int>(orb);
+        int m = static_cast<int>(round((orb - d) * 60.0));
+        if (m >= 60) { m -= 60; d += 1; }
+        char buf[48];
+        snprintf(buf, sizeof(buf), "%02d°%02d'", d, m);
+        return string(buf);
+    };
+
+    auto fmt_signed_d_m = [](double signed_deg) {
+        char sign = (signed_deg < -1e-9) ? '-' : '+';
+        double mag = std::abs(signed_deg);
+        int od = static_cast<int>(mag);
+        int om = static_cast<int>(round((mag - od) * 60.0));
+        if (om >= 60) { om -= 60; od += 1; }
+        char buf[48];
+        if (od == 0 && om == 0) snprintf(buf, sizeof(buf), "0°00'");
+        else                    snprintf(buf, sizeof(buf), "%c%d°%02d'", sign, od, om);
         return string(buf);
     };
 
@@ -12366,9 +12399,59 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         return fmod((l1 + l2) / 2.0, 360.0);
     };
 
-    struct Collision { int p1, p2; double d1, d2, sep, abs_d1, abs_d2, mid_pt; string asp_name; };
-    vector<Collision> cols;
+    auto get_p_name = [&](int idx, const JyotishaEngine& p) {
+        if (idx == 10) return te ? string("వర్టెక్స్ (Vtx)") : string("Vertex");
+        if (idx == 0)  return te ? string("లగ్నం") : string("Lagna");
+        return te ? p.get_planet_name(idx) : string(p_names_full[idx]);
+    };
 
+    // Precompute motion direction (+1 direct, -1 retrograde) so '-' ALWAYS means yet to cross
+    auto compute_motion = [](const JyotishaEngine& eng, int out_dir[10], bool out_retro[10]) {
+        out_dir[0] = 1;
+        out_retro[0] = false;
+        int se_map[9] = {SE_SUN, SE_MOON, SE_MARS, SE_MERCURY, SE_JUPITER, SE_VENUS, SE_SATURN, eng.node_calc_type, eng.node_calc_type};
+        for (int pi = 1; pi <= 9; pi++) {
+            double xx[6]; char serr[256];
+            swe_calc_ut(eng.tjd_ut, se_map[pi - 1], eng.iflag | SEFLG_SPEED, xx, serr);
+            out_retro[pi] = (xx[3] < 0.0);
+            out_dir[pi]   = out_retro[pi] ? -1 : 1;
+        }
+    };
+
+    int p1_dir[10], p2_dir[10], p3_dir[10] = {1, 1, 1, 1, 1, 1, 1, 1, -1, -1};
+    bool p1_retro[10], p2_retro[10], p3_retro[10] = {false};
+    compute_motion(p1, p1_dir, p1_retro);
+    compute_motion(p2, p2_dir, p2_retro);
+    if (p3 != nullptr) compute_motion(*p3, p3_dir, p3_retro);
+
+    auto make_ptag = [&](int pi, const JyotishaEngine& eng, const bool retro[10],
+                         bool rtn_d1 = false, const string& asp_tag = "") {
+        string ptag = get_p_name(pi, eng);
+        vector<string> flags;
+        if (pi >= 1 && pi <= 7 && retro[pi]) flags.push_back("R");
+        if (rtn_d1) flags.push_back("D1");
+        if (!asp_tag.empty()) flags.push_back(asp_tag);
+        if (!flags.empty()) {
+            ptag += "[";
+            for (size_t k = 0; k < flags.size(); k++) {
+                ptag += flags[k];
+                if (k + 1 < flags.size()) ptag += ",";
+            }
+            ptag += "]";
+        }
+        return ptag;
+    };
+
+    static const char* r_names_en[12] = {
+        "Mesha", "Vrishabha", "Mithuna", "Karka", "Simha", "Kanya",
+        "Tula", "Vrishchika", "Dhanu", "Makara", "Kumbha", "Meena"
+    };
+    static const char* r_names_te[12] = {
+        "మేషం", "వృషభం", "మిథునం", "కర్కాటకం", "సింహం", "కన్య",
+        "తుల", "వృశ్చికం", "ధనుస్సు", "మకరం", "కుంభం", "మీనం"
+    };
+
+    // Full aspect list for Overlay pairing (includes Lagna/Vertex 7th axis)
     auto get_aspects = [](int p_idx) {
         struct AspectDef { double angle; string name; int r_offset; };
         vector<AspectDef> aspects;
@@ -12390,8 +12473,79 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         return aspects;
     };
 
-    
-	for (int i = 0; i <= IDX_VTX; i++) {
+    // Parashari Graha Drishti list for Midpoint Hits & Drishti Field buckets:
+    // - Lagna (0) & Vertex (10): conjunction/resident only
+    // - Rahu (8) & Ketu (9): 1st, 5th, 9th (7th deduplicated since opposite node already occupies 180°)
+    struct HitAspDef { double angle; int r_offset; const char* tag; };
+    auto get_hit_aspects = [](int pi) {
+        vector<HitAspDef> v;
+        v.push_back({0.0, 0, ""});
+        if (pi == 0 || pi == 10) return v;
+        if (pi != 8 && pi != 9) v.push_back({180.0, 6, "7th"});
+        if (pi == 3) {
+            v.push_back({90.0, 3, "4th"});
+            v.push_back({210.0, 7, "8th"});
+        } else if (pi == 5 || pi == 8 || pi == 9) {
+            v.push_back({120.0, 4, "5th"});
+            v.push_back({240.0, 8, "9th"});
+        } else if (pi == 7) {
+            v.push_back({60.0, 2, "3rd"});
+            v.push_back({270.0, 9, "10th"});
+        }
+        return v;
+    };
+
+    char hit_col_hdr[96];
+    if (p3 != nullptr) {
+        snprintf(hit_col_hdr, sizeof(hit_col_hdr), "P3 Hit (±%.1f°, -pre/+post)", p3_orb);
+    } else {
+        const char* who = (dir_mode == 1) ? "P1" : ((dir_mode == 2) ? "P2" : "P1/P2");
+        snprintf(hit_col_hdr, sizeof(hit_col_hdr), "%s Hit (±%.1f°, -pre/+post)", who, p3_orb);
+    }
+
+    // =========================================================================
+    // TABLE 1: SYNASTRY OVERLAYS (P1 x P2) + CONJUNCTION & VEDIC ASPECT HIT COLUMN
+    // =========================================================================
+    if (html) {
+        printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s — %s)</h3>",
+               te ? "జాతకాల మధ్య గ్రహ కలయికలు (Synastry Overlays)" : "Synastry Overlays (Cross-Aspects & Conjunctions)",
+               te ? v_tag_te.c_str() : v_tag_en.c_str(),
+               te ? dir_tag_te.c_str() : dir_tag_en.c_str());
+        printf("<table class='data-table'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n",
+               te ? "వ్యక్తి 1 గ్రహం" : "Person 1 Planet",
+               te ? "వ్యక్తి 2 గ్రహం" : "Person 2 Planet",
+               te ? (is_d9 ? "P1 D9 స్థానం" : "P1 స్థానం") : (is_d9 ? "P1 D9 Position" : "P1 Position"),
+               te ? (is_d9 ? "P2 D9 స్థానం" : "P2 స్థానం") : (is_d9 ? "P2 D9 Position" : "P2 Position"),
+               te ? "దృష్టి/కలయిక" : "Aspect Type",
+               te ? "వ్యత్యాసం (Orb)" : "Separation",
+               te ? "మధ్య బిందువు" : "Target Midpoint",
+               hit_col_hdr);
+    } else {
+        printf("\n=========================================================================================================================================================\n");
+        if (te) {
+            printf("=== జాతకాల మధ్య గ్రహ కలయికలు — %s (%s%s) ===\n",
+                   v_tag_te.c_str(), dir_tag_te.c_str(), (p3 != nullptr ? " + P3 గోచార తనిఖీ" : " + మధ్య బిందువు తనిఖీ"));
+        } else {
+            printf("=== SYNASTRY %s OVERLAYS (%s%s) ===\n",
+                   v_tag_en.c_str(), dir_tag_en.c_str(), (p3 != nullptr ? " + P3 TRANSIT & ASPECT CHECK" : " + MIDPOINT & ASPECT HIT CHECK"));
+        }
+        printf("=========================================================================================================================================================\n");
+        printf("%s | %s | %s | %s | %s | %s | %s | %s\n",
+               pad_utf8(te ? "P1 గ్రహం" : "P1 Planet", 12).c_str(),
+               pad_utf8(te ? "P2 గ్రహం" : "P2 Planet", 12).c_str(),
+               pad_utf8(te ? (is_d9 ? "P1 D9 స్థానం" : "P1 స్థానం") : (is_d9 ? "P1 D9 Pos" : "P1 Position"), 14).c_str(),
+               pad_utf8(te ? (is_d9 ? "P2 D9 స్థానం" : "P2 స్థానం") : (is_d9 ? "P2 D9 Pos" : "P2 Position"), 14).c_str(),
+               pad_utf8(te ? "దృష్టి/కలయిక" : "Aspect Type", 20).c_str(),
+               pad_utf8(te ? "వ్యత్యాసం" : "Separation", 11).c_str(),
+               pad_utf8(te ? "మధ్య బిందువు" : "Target Midpoint", 15).c_str(),
+               hit_col_hdr);
+        printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+    }
+
+    struct Collision { int p1, p2; double d1, d2, sep, abs_d1, abs_d2, mid_pt; string asp_name; };
+    vector<Collision> cols;
+
+    for (int i = 0; i <= IDX_VTX; i++) {
         double l1 = get_varga_lon(p1, i);
         int r1    = get_varga_rashi(p1, i);
 
@@ -12464,18 +12618,14 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             }
         }
     }
+
     sort(cols.begin(), cols.end(), [](const Collision& a, const Collision& b) {
         return a.sep < b.sep;
     });
 
     bool found = false;
     vector<Collision> tight_cols;
-
-    auto get_p_name = [&](int idx, const JyotishaEngine& p) {
-        if (idx == 10) return te ? string("వర్టెక్స్ (Vtx)") : string("Vertex");
-        if (idx == 0)  return te ? string("లగ్నం") : string("Lagna");
-        return te ? p.get_planet_name(idx) : string(p_names_full[idx]);
-    };
+    int overlay_mid_hits = 0;
 
     for (const auto& c : cols) {
         found = true;
@@ -12488,147 +12638,664 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             tight_cols.push_back(c);
         }
 
-        if (html) {
-            printf("<tr><td><b>%s</b></td><td><b>%s</b></td><td>%s</td><td>%s</td><td><b style='color:var(--accent);'>%s</b></td><td><b style='color:var(--term-text);'>%s</b></td><td><b style='color:#f1c40f;'>%s</b></td></tr>\n",
-                   name1.c_str(), name2.c_str(), format_deg(c.abs_d1).c_str(), format_deg(c.abs_d2).c_str(), c.asp_name.c_str(), format_orb(c.sep).c_str(), format_deg(c.mid_pt).c_str());
+        string hits_str = "-";
+        bool has_hit = false;
+        string hits_buf = "";
+
+        if (p3 != nullptr) {
+            // 3-Chart Mode: P3 D1 transit (conjunction + Vedic Graha Drishti) hitting P1-P2 Target Midpoint
+            for (int pi = 0; pi <= 9; pi++) {
+                double p3_lon = fmod(p3->planet_lons[pi], 360.0);
+                if (p3_lon < 0.0) p3_lon += 360.0;
+
+                for (const auto& asp : get_hit_aspects(pi)) {
+                    double cast_lon = fmod(p3_lon + asp.angle, 360.0);
+                    double s_mid = signed_diff_360(cast_lon, c.mid_pt) * p3_dir[pi];
+                    if (std::abs(s_mid) <= p3_orb) {
+                        has_hit = true;
+                        char hbuf[128];
+                        snprintf(hbuf, sizeof(hbuf), "%s(%s)",
+                                 make_ptag(pi, *p3, p3_retro, false, asp.tag).c_str(), fmt_signed_d_m(s_mid).c_str());
+                        if (!hits_buf.empty()) hits_buf += ", ";
+                        hits_buf += hbuf;
+                    }
+                }
+            }
         } else {
-            printf("%-15s | %-15s | %-16s | %-16s | %-22s | %-12s | %-18s\n",
-                   name1.c_str(), name2.c_str(), format_deg(c.abs_d1).c_str(), format_deg(c.abs_d2).c_str(), c.asp_name.c_str(), format_orb(c.sep).c_str(), format_deg(c.mid_pt).c_str());
+            // 2-Chart Mode: 3rd planet from P1 or P2 hitting this P1-P2 Target Midpoint (conjunction + Vedic Drishti)
+            auto scan_third_body = [&](const JyotishaEngine& eng, const int ed[10], const bool er[10], int skip_idx, const char* tag) {
+                for (int pi = 0; pi <= 9; pi++) {
+                    if (pi == skip_idx) continue;
+                    double lon = get_varga_lon(eng, pi);
+                    for (const auto& asp : get_hit_aspects(pi)) {
+                        double cast_lon = fmod(lon + asp.angle, 360.0);
+                        double s_mid = signed_diff_360(cast_lon, c.mid_pt) * ed[pi];
+                        if (std::abs(s_mid) <= p3_orb) {
+                            has_hit = true;
+                            char hbuf[128];
+                            snprintf(hbuf, sizeof(hbuf), "%s:%s(%s)",
+                                     tag, make_ptag(pi, eng, er, false, asp.tag).c_str(), fmt_signed_d_m(s_mid).c_str());
+                            if (!hits_buf.empty()) hits_buf += ", ";
+                            hits_buf += hbuf;
+                        }
+                    }
+                }
+            };
+            if (run_p1_to_p2) scan_third_body(p1, p1_dir, p1_retro, c.p1, "P1");
+            if (run_p2_to_p1) scan_third_body(p2, p2_dir, p2_retro, c.p2, "P2");
+        }
+
+        if (!hits_buf.empty()) {
+            hits_str = hits_buf;
+            overlay_mid_hits++;
+        }
+
+        if (html) {
+            const char* hit_col = has_hit ? "#f1c40f" : "#777";
+            printf("<tr><td><b>%s</b></td><td><b>%s</b></td><td>%s</td><td>%s</td><td><b style='color:var(--accent);'>%s</b></td><td><b style='color:var(--term-text);'>%s</b></td><td><b style='color:#f1c40f;'>%s</b></td><td><b style='color:%s;'>%s</b></td></tr>\n",
+                   name1.c_str(), name2.c_str(), format_deg(c.abs_d1).c_str(), format_deg(c.abs_d2).c_str(),
+                   c.asp_name.c_str(), format_orb(c.sep).c_str(), format_deg(c.mid_pt).c_str(),
+                   hit_col, hits_str.c_str());
+        } else {
+            const char* col_on  = has_hit ? "\033[1;33m" : "\033[0;90m";
+            const char* col_off = "\033[0m";
+            printf("%s | %s | %s | %s | %s | %s | %s | %s%s%s\n",
+                   pad_utf8(name1, 12).c_str(),
+                   pad_utf8(name2, 12).c_str(),
+                   pad_utf8(format_deg(c.abs_d1), 14).c_str(),
+                   pad_utf8(format_deg(c.abs_d2), 14).c_str(),
+                   pad_utf8(c.asp_name, 20).c_str(),
+                   pad_utf8(format_orb(c.sep), 11).c_str(),
+                   pad_utf8(format_deg(c.mid_pt), 15).c_str(),
+                   col_on, hits_str.c_str(), col_off);
         }
     }
 
     if (!found) {
-        if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>%s</td></tr>\n", te ? "ఎటువంటి గ్రహ కలయికలు లేవు." : "No planetary overlays found.");
+        if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>%s</td></tr>\n", te ? "ఎటువంటి గ్రహ కలయికలు లేవు." : "No planetary overlays found.");
         else      printf("%s\n", te ? "ఎటువంటి గ్రహ కలయికలు లేవు." : "No planetary overlays found.");
     }
-    if (html) printf("</table>\n");
-    else      printf("-------------------------------------------------------------------------------------------------------------------------------------------------\n");
-
-    // =========================================================================
-    // STANDALONE TABLE: MULTI-PLANET RASHI MIDPOINTS (ALL P1 & P2 PLANETS)
-    // =========================================================================
-    struct RashiPlanet {
-        string owner;
-        string name;
-        double in_rashi;
-    };
-
-    vector<RashiPlanet> rashi_buckets[12];
-
-    auto add_chart_planets = [&](const JyotishaEngine& eng, const string& tag) {
-        for (int idx = 0; idx <= 9; idx++) {
-            double lon = get_varga_lon(eng, idx);
-            int r      = get_varga_rashi(eng, idx);
-            if (r < 0 || r >= 12) continue;
-            double in_r = lon - (r * 30.0);
-            if (in_r < 0.0 || in_r >= 30.0) in_r = fmod(lon + 360.0, 30.0);
-            rashi_buckets[r].push_back({tag, get_p_name(idx, eng), in_r});
-        }
-    };
-
-    add_chart_planets(p1, "P1");
-    add_chart_planets(p2, "P2");
-
-    static const char* r_names_en[12] = {
-        "Mesha", "Vrishabha", "Mithuna", "Karka", "Simha", "Kanya",
-        "Tula", "Vrishchika", "Dhanu", "Makara", "Kumbha", "Meena"
-    };
-    static const char* r_names_te[12] = {
-        "మేషం", "వృషభం", "మిథునం", "కర్కాటకం", "సింహం", "కన్య",
-        "తుల", "వృశ్చికం", "ధనుస్సు", "మకరం", "కుంభం", "మీనం"
-    };
-
     if (html) {
-        printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s)</h3>",
-               te ? "రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (Rashi Multi-Planet Midpoints)"
-                  : "Rashi Multi-Planet Midpoints (All P1 & P2 Planets per Rashi)",
-               te ? v_tag_te.c_str() : v_tag_en.c_str());
-        printf("<table class='data-table'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n",
-               te ? "రాశి" : "Rashi",
-               te ? "సంఖ్య" : "Count",
-               te ? "సగటు మధ్య బిందువు" : "Mean Midpoint",
-               te ? "పరిధి కేంద్రం" : "Span Center",
-               te ? "విస్తృతి" : "Spread",
-               te ? "రాశిలోని గ్రహాలు" : "Planets in Rashi (Sorted by Degree)");
-    } else {
-        printf("\n=================================================================================================================================================\n");
-        if (te) {
-            printf("=== %s రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (MULTI-PLANET MIDPOINTS) ===\n", v_tag_te.c_str());
-        } else {
-            printf("=== %s MULTI-PLANET MIDPOINTS (ALL P1 & P2 PLANETS PER RASHI) ===\n", v_tag_en.c_str());
+        printf("</table>\n");
+        if (found) {
+            printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Overlay Midpoint Activations (±%.1f°, Conjunction + Vedic Aspects):</b> %d of %zu overlays hit.</p>\n",
+                   (p3 != nullptr ? "P3" : "3rd-Planet"), p3_orb, overlay_mid_hits, cols.size());
         }
-        printf("=================================================================================================================================================\n");
-        printf("%-12s | %-3s | %-16s | %-16s | %-12s | %s\n",
-               te ? "రాశి" : "Rashi",
-               te ? "సం." : "Cnt",
-               te ? "సగటు మధ్య బిందువు" : "Mean Midpoint",
-               te ? "పరిధి కేంద్రం" : "Span Center",
-               te ? "విస్తృతి" : "Spread",
-               te ? "రాశిలోని గ్రహాలు" : "Planets in Rashi (Sorted by Degree)");
-        printf("-------------------------------------------------------------------------------------------------------------------------------------------------\n");
+    } else {
+        printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+        if (found) {
+            printf("%s Overlay Midpoint Activations (±%.1f°, Conjunction + Vedic Aspects): %d of %zu overlays hit.\n",
+                   (p3 != nullptr ? "P3" : "3rd-Planet"), p3_orb, overlay_mid_hits, cols.size());
+        }
     }
 
-    bool any_rashi_mid = false;
-    for (int r = 0; r < 12; r++) {
-        auto& bucket = rashi_buckets[r];
-        if (bucket.size() < 2) continue;
-        any_rashi_mid = true;
+    // =========================================================================
+    // 2-CHART MODE: PER-CHART INTRA-OVERLAYS, CONJUNCTION MIDPOINTS & OPT-IN DRISHTI FIELD
+    // =========================================================================
+    if (p3 == nullptr) {
+        // Helper A: Internal Overlays of base_eng hit by hit_eng (conjunction + Vedic Graha Drishti)
+        auto print_intra_overlay_hits = [&](const JyotishaEngine& base_eng, const char* base_tag,
+                                            const JyotishaEngine& hit_eng,  const char* hit_tag,
+                                            const int h_dir[10], const bool h_retro[10]) {
+            vector<Collision> intra_cols;
+            for (int i = 0; i <= IDX_VTX; i++) {
+                double l1 = get_varga_lon(base_eng, i);
+                int r1    = get_varga_rashi(base_eng, i);
+                for (int j = i + 1; j <= IDX_VTX; j++) {
+                    double l2 = get_varga_lon(base_eng, j);
+                    int r2    = get_varga_rashi(base_eng, j);
 
-        sort(bucket.begin(), bucket.end(), [](const RashiPlanet& a, const RashiPlanet& b) {
-            return a.in_rashi < b.in_rashi;
-        });
+                    for (const auto& asp : get_aspects(i)) {
+                        if (r2 != (r1 + asp.r_offset) % 12) continue;
+                        double tl2 = fmod(l1 + asp.angle, 360.0);
+                        double sep = std::abs(tl2 - l2);
+                        if (sep > 180.0) sep = 360.0 - sep;
+                        if (sep <= 30.0) {
+                            string a_name = asp.name;
+                            if (a_name == "7th Aspect") a_name = "7th (Mutual) 1->2";
+                            else if (a_name != "1st (Conjunction)") a_name = get_p_name(i, base_eng) + " " + asp.name;
+                            double mid = get_midpoint(tl2, l2);
+                            bool dup = false;
+                            for (const auto& ex : intra_cols) {
+                                if (ex.p1 == i && ex.p2 == j && ex.asp_name == a_name && std::abs(ex.mid_pt - mid) < 0.1) dup = true;
+                            }
+                            if (!dup) intra_cols.push_back({i, j, l1, l2, sep, l1, l2, mid, a_name});
+                        }
+                    }
 
-        double sum_deg = 0.0;
-        for (const auto& e : bucket) sum_deg += e.in_rashi;
+                    for (const auto& asp : get_aspects(j)) {
+                        if (asp.angle == 0.0) continue;
+                        if (r1 != (r2 + asp.r_offset) % 12) continue;
+                        double tl1 = fmod(l2 + asp.angle, 360.0);
+                        double sep = std::abs(tl1 - l1);
+                        if (sep > 180.0) sep = 360.0 - sep;
+                        if (sep <= 30.0) {
+                            string a_name = asp.name;
+                            if (a_name == "7th Aspect") a_name = "7th (Mutual) 2->1";
+                            else a_name = get_p_name(j, base_eng) + " " + asp.name;
+                            double mid = get_midpoint(tl1, l1);
+                            bool dup = false;
+                            for (const auto& ex : intra_cols) {
+                                if (ex.p1 == i && ex.p2 == j && ex.asp_name == a_name && std::abs(ex.mid_pt - mid) < 0.1) dup = true;
+                            }
+                            if (!dup) intra_cols.push_back({i, j, l1, l2, sep, l1, l2, mid, a_name});
+                        }
+                    }
+                }
+            }
 
-        double mean_in_rashi = sum_deg / static_cast<double>(bucket.size());
-        double min_deg = bucket.front().in_rashi;
-        double max_deg = bucket.back().in_rashi;
-        double span_in_rashi = (min_deg + max_deg) / 2.0;
-        double spread = max_deg - min_deg;
+            sort(intra_cols.begin(), intra_cols.end(), [](const Collision& a, const Collision& b) {
+                return a.sep < b.sep;
+            });
 
-        double mean_abs = r * 30.0 + mean_in_rashi;
-        double span_abs = r * 30.0 + span_in_rashi;
+            char h_hdr[96];
+            snprintf(h_hdr, sizeof(h_hdr), "%s Hit (±%.1f°, -pre/+post)", hit_tag, p3_orb);
 
-        string planet_list = "";
-        for (size_t k = 0; k < bucket.size(); k++) {
-            int pd = static_cast<int>(bucket[k].in_rashi);
-            int pm = static_cast<int>(round((bucket[k].in_rashi - pd) * 60.0));
-            if (pm >= 60) { pm -= 60; pd += 1; }
-            char pbuf[128];
-            snprintf(pbuf, sizeof(pbuf), "%s:%s(%02d°%02d')",
-                     bucket[k].owner.c_str(), bucket[k].name.c_str(), pd, pm);
-            planet_list += pbuf;
-            if (k + 1 < bucket.size()) planet_list += ", ";
+            vector<pair<Collision, string>> matched_rows;
+            for (const auto& c : intra_cols) {
+                string hbuf_all = "";
+                auto eval_intra = [&](int pi, double lon, bool rtn_d1) {
+                    for (const auto& asp : get_hit_aspects(pi)) {
+                        double cast_lon = fmod(lon + asp.angle, 360.0);
+                        double s_v = signed_diff_360(cast_lon, c.mid_pt) * h_dir[pi];
+                        if (std::abs(s_v) <= p3_orb) {
+                            char hb[128];
+                            snprintf(hb, sizeof(hb), "%s(%s)",
+                                     make_ptag(pi, hit_eng, h_retro, rtn_d1, asp.tag).c_str(), fmt_signed_d_m(s_v).c_str());
+                            if (!hbuf_all.empty()) hbuf_all += ", ";
+                            hbuf_all += hb;
+                        }
+                    }
+                };
+
+                for (int pi = 0; pi <= 9; pi++) {
+                    eval_intra(pi, get_varga_lon(hit_eng, pi), false);
+                    if (is_d9) {
+                        double lon_d1 = fmod(hit_eng.planet_lons[pi], 360.0);
+                        if (lon_d1 < 0.0) lon_d1 += 360.0;
+                        eval_intra(pi, lon_d1, true);
+                    }
+                }
+                if (!hbuf_all.empty()) matched_rows.push_back({c, hbuf_all});
+            }
+
+            if (html) {
+                printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s %s Internal Overlay Midpoints — %s Hits</h3>",
+                       base_tag, v_tag_en.c_str(), hit_tag);
+                printf("<table class='data-table'><tr><th>%s Planet 1</th><th>%s Planet 2</th><th>Pos 1</th><th>Pos 2</th><th>Aspect Type</th><th>Separation</th><th>Target Midpoint</th><th>%s</th></tr>\n",
+                       base_tag, base_tag, h_hdr);
+            } else {
+                printf("\n=========================================================================================================================================================\n");
+                printf("=== %s %s INTERNAL OVERLAY MIDPOINT HITS (ACTIVATED BY %s%s) ===\n",
+                       base_tag, v_tag_en.c_str(), hit_tag, (is_d9 ? " [D9 + D1 RTN]" : ""));
+                printf("=========================================================================================================================================================\n");
+                printf("%s | %s | %s | %s | %s | %s | %s | %s\n",
+                       pad_utf8(string(base_tag) + " Planet 1", 12).c_str(),
+                       pad_utf8(string(base_tag) + " Planet 2", 12).c_str(),
+                       pad_utf8(is_d9 ? "D9 Pos 1" : "Position 1", 14).c_str(),
+                       pad_utf8(is_d9 ? "D9 Pos 2" : "Position 2", 14).c_str(),
+                       pad_utf8("Aspect Type", 20).c_str(),
+                       pad_utf8("Separation", 11).c_str(),
+                       pad_utf8("Target Midpoint", 15).c_str(),
+                       h_hdr);
+                printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            }
+
+            for (const auto& item : matched_rows) {
+                const auto& c = item.first;
+                string n1 = get_p_name(c.p1, base_eng);
+                string n2 = get_p_name(c.p2, base_eng);
+                if (html) {
+                    printf("<tr><td><b>%s</b></td><td><b>%s</b></td><td>%s</td><td>%s</td><td><b style='color:var(--accent);'>%s</b></td><td>%s</td><td><b style='color:#f1c40f;'>%s</b></td><td><b style='color:#f1c40f;'>%s</b></td></tr>\n",
+                           n1.c_str(), n2.c_str(), format_deg(c.abs_d1).c_str(), format_deg(c.abs_d2).c_str(),
+                           c.asp_name.c_str(), format_orb(c.sep).c_str(), format_deg(c.mid_pt).c_str(), item.second.c_str());
+                } else {
+                    printf("%s | %s | %s | %s | %s | %s | %s | \033[1;33m%s\033[0m\n",
+                           pad_utf8(n1, 12).c_str(),
+                           pad_utf8(n2, 12).c_str(),
+                           pad_utf8(format_deg(c.abs_d1), 14).c_str(),
+                           pad_utf8(format_deg(c.abs_d2), 14).c_str(),
+                           pad_utf8(c.asp_name, 20).c_str(),
+                           pad_utf8(format_orb(c.sep), 11).c_str(),
+                           pad_utf8(format_deg(c.mid_pt), 15).c_str(),
+                           item.second.c_str());
+                }
+            }
+
+            if (matched_rows.empty()) {
+                if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>No %s planets hit %s internal overlay midpoints within ±%.1f°.</td></tr>\n", hit_tag, base_tag, p3_orb);
+                else      printf("No %s planets hit %s internal overlay midpoints within ±%.1f°.\n", hit_tag, base_tag, p3_orb);
+            }
+            if (html) {
+                printf("</table>\n<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s -> %s Internal Overlay Midpoint Hits (±%.1f°):</b> %zu of %zu internal overlays hit.</p>\n",
+                       hit_tag, base_tag, p3_orb, matched_rows.size(), intra_cols.size());
+            } else {
+                printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+                printf("%s -> %s Internal Overlay Midpoint Hits (±%.1f°): %zu of %zu internal overlays hit.\n",
+                       hit_tag, base_tag, p3_orb, matched_rows.size(), intra_cols.size());
+            }
+        };
+
+        // Helper B: Single-Chart Multi-Planet Rashi Midpoints (Pure Conjunction OR Drishti Field) + Aspectual Hits
+        auto print_single_rashi_midpoints = [&](const JyotishaEngine& base_eng, const char* base_tag,
+                                                const JyotishaEngine& hit_eng,  const char* hit_tag,
+                                                const int h_dir[10], const bool h_retro[10],
+                                                bool drishti_field) {
+            struct SingleRP { string name; string asp_tag; double in_rashi; };
+            vector<SingleRP> buckets[12];
+            for (int idx = 0; idx <= 9; idx++) {
+                double lon = get_varga_lon(base_eng, idx);
+                int r0     = get_varga_rashi(base_eng, idx);
+                if (r0 < 0 || r0 >= 12) continue;
+                double in_r = lon - (r0 * 30.0);
+                if (in_r < 0.0 || in_r >= 30.0) in_r = fmod(lon + 360.0, 30.0);
+
+                if (!drishti_field) {
+                    buckets[r0].push_back({get_p_name(idx, base_eng), "", in_r});
+                } else {
+                    for (const auto& asp : get_hit_aspects(idx)) {
+                        int dest_r = (r0 + asp.r_offset) % 12;
+                        buckets[dest_r].push_back({get_p_name(idx, base_eng), asp.tag, in_r});
+                    }
+                }
+            }
+
+            char h_hdr[96];
+            snprintf(h_hdr, sizeof(h_hdr), "%s Hit (±%.1f°, -pre/+post)", hit_tag, p3_orb);
+            const char* mode_title = drishti_field ? "DRISHTI FIELD MULTI-PLANET MIDPOINTS" : "MULTI-PLANET RASHI MIDPOINTS";
+            const char* list_hdr   = drishti_field ? " Influences in Rashi (Residents + Incoming Vedic Aspects)"
+                                                   : " Planets in Rashi (Sorted by Degree)";
+
+            if (html) {
+                printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s %s %s — %s Check</h3>",
+                       base_tag, v_tag_en.c_str(), mode_title, hit_tag);
+                printf("<table class='data-table'><tr><th>Rashi</th><th>Cnt</th><th>Mean Midpoint</th><th>Span Center</th><th>Spread</th><th>%s</th><th>%s%s</th></tr>\n",
+                       h_hdr, base_tag, list_hdr);
+            } else {
+                printf("\n=========================================================================================================================================================\n");
+                printf("=== %s %s %s (+ %s HIT & ASPECT CHECK%s) ===\n",
+                       base_tag, v_tag_en.c_str(), mode_title, hit_tag, (is_d9 ? " [D9 + D1 RTN]" : ""));
+                printf("=========================================================================================================================================================\n");
+                printf("%s | %-3s | %s | %s | %s | %s | %s\n",
+                       pad_utf8(te ? "రాశి" : "Rashi", 10).c_str(),
+                       te ? "సం." : "Cnt",
+                       pad_utf8(te ? "సగటు మధ్యం" : "Mean Midpoint", 14).c_str(),
+                       pad_utf8(te ? "పరిధి కేంద్రం" : "Span Center", 14).c_str(),
+                       pad_utf8(te ? "విస్తృతి" : "Spread", 8).c_str(),
+                       pad_utf8(h_hdr, 40).c_str(),
+                       (string(base_tag) + list_hdr).c_str());
+                printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            }
+
+            bool any_row = false;
+            for (int r = 0; r < 12; r++) {
+                auto& bucket = buckets[r];
+                if (bucket.size() < 2) continue;
+                any_row = true;
+
+                sort(bucket.begin(), bucket.end(), [](const SingleRP& a, const SingleRP& b) {
+                    return a.in_rashi < b.in_rashi;
+                });
+
+                double sum_deg = 0.0;
+                for (const auto& e : bucket) sum_deg += e.in_rashi;
+                double mean_in = sum_deg / static_cast<double>(bucket.size());
+                double min_d   = bucket.front().in_rashi;
+                double max_d   = bucket.back().in_rashi;
+                double span_in = (min_d + max_d) / 2.0;
+                double spread  = max_d - min_d;
+
+                double mean_abs = r * 30.0 + mean_in;
+                double span_abs = r * 30.0 + span_in;
+
+                string hit_str = "-";
+                bool has_h = false;
+                string hbuf_all = "";
+
+                auto eval_lon = [&](int pi, double lon, bool rtn_d1) {
+                    for (const auto& asp : get_hit_aspects(pi)) {
+                        double cast_lon = fmod(lon + asp.angle, 360.0);
+                        double s_m = signed_diff_360(cast_lon, mean_abs) * h_dir[pi];
+                        double s_s = signed_diff_360(cast_lon, span_abs) * h_dir[pi];
+                        if (std::abs(s_m) <= p3_orb || std::abs(s_s) <= p3_orb) {
+                            has_h = true;
+                            char hb[160];
+                            string ptag = make_ptag(pi, hit_eng, h_retro, rtn_d1, asp.tag);
+                            if (bucket.size() == 2) {
+                                snprintf(hb, sizeof(hb), "%s(M=S:%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str());
+                            } else {
+                                snprintf(hb, sizeof(hb), "%s(M:%s, S:%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str(), fmt_signed_d_m(s_s).c_str());
+                            }
+                            if (!hbuf_all.empty()) hbuf_all += "; ";
+                            hbuf_all += hb;
+                        }
+                    }
+                };
+
+                for (int pi = 0; pi <= 9; pi++) {
+                    eval_lon(pi, get_varga_lon(hit_eng, pi), false);
+                    if (is_d9) {
+                        double lon_d1 = fmod(hit_eng.planet_lons[pi], 360.0);
+                        if (lon_d1 < 0.0) lon_d1 += 360.0;
+                        eval_lon(pi, lon_d1, true);
+                    }
+                }
+                if (!hbuf_all.empty()) hit_str = hbuf_all;
+
+                string plist = "";
+                for (size_t k = 0; k < bucket.size(); k++) {
+                    int pd = static_cast<int>(bucket[k].in_rashi);
+                    int pm = static_cast<int>(round((bucket[k].in_rashi - pd) * 60.0));
+                    if (pm >= 60) { pm -= 60; pd += 1; }
+                    char pb[144];
+                    if (bucket[k].asp_tag.empty()) {
+                        snprintf(pb, sizeof(pb), "%s:%s(%02d°%02d')", base_tag, bucket[k].name.c_str(), pd, pm);
+                    } else {
+                        snprintf(pb, sizeof(pb), "%s:%s[%s](%02d°%02d')", base_tag, bucket[k].name.c_str(), bucket[k].asp_tag.c_str(), pd, pm);
+                    }
+                    plist += pb;
+                    if (k + 1 < bucket.size()) plist += ", ";
+                }
+
+                bool is_tight_df = (drishti_field && spread <= 12.0);
+                string spread_disp = format_orb_short(spread) + (is_tight_df ? "*" : "");
+                const char* r_label = te ? r_names_te[r] : r_names_en[r];
+
+                if (html) {
+                    const char* hit_col = has_h ? "#f1c40f" : "#777";
+                    const char* spr_col = is_tight_df ? "#2ecc71" : "inherit";
+                    printf("<tr><td><b>%s</b></td><td>%zu</td><td><b style='color:#f1c40f;'>%s</b></td><td>%s</td><td><b style='color:%s;'>%s</b></td><td><b style='color:%s;'>%s</b></td><td>%s</td></tr>\n",
+                           r_label, bucket.size(), format_deg(mean_abs).c_str(), format_deg(span_abs).c_str(),
+                           spr_col, spread_disp.c_str(), hit_col, hit_str.c_str(), plist.c_str());
+                } else {
+                    const char* col_on  = has_h ? "\033[1;33m" : "\033[0;90m";
+                    const char* spr_on  = is_tight_df ? "\033[1;32m" : "";
+                    const char* col_off = "\033[0m";
+                    printf("%s | %-3zu | %s | %s | %s%s%s | %s%s%s | %s\n",
+                           pad_utf8(r_label, 10).c_str(), bucket.size(),
+                           pad_utf8(format_deg(mean_abs), 14).c_str(),
+                           pad_utf8(format_deg(span_abs), 14).c_str(),
+                           spr_on, pad_utf8(spread_disp, 8).c_str(), (is_tight_df ? col_off : ""),
+                           col_on, pad_utf8(hit_str, 40).c_str(), col_off, plist.c_str());
+                }
+            }
+
+            if (!any_row) {
+                if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>No Rashi in %s contains 2 or more entries.</td></tr>\n", base_tag);
+                else      printf("No Rashi in %s contains 2 or more entries.\n", base_tag);
+            }
+            if (html) {
+                printf("</table>\n");
+                if (drishti_field) {
+                    printf("<p style='color:#2ecc71; font-size:12px; margin-top:4px;'><b>Legend:</b> * = Tight Drishti Field (Spread &le; 12.0&deg; — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.</p>\n");
+                }
+            } else {
+                printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+                if (drishti_field) {
+                    printf("Legend: * = Tight Drishti Field (Spread <= 12.0° — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.\n");
+                }
+            }
+        };
+
+        if (run_p2_to_p1) {
+            print_intra_overlay_hits(p1, "P1", p2, "P2", p2_dir, p2_retro);
+            print_single_rashi_midpoints(p1, "P1", p2, "P2", p2_dir, p2_retro, false);
+            if (show_drishti_field) {
+                print_single_rashi_midpoints(p1, "P1", p2, "P2", p2_dir, p2_retro, true);
+            }
         }
+        if (run_p1_to_p2) {
+            print_intra_overlay_hits(p2, "P2", p1, "P1", p1_dir, p1_retro);
+            print_single_rashi_midpoints(p2, "P2", p1, "P1", p1_dir, p1_retro, false);
+            if (show_drishti_field) {
+                print_single_rashi_midpoints(p2, "P2", p1, "P1", p1_dir, p1_retro, true);
+            }
+        }
+    }
 
-        const char* r_label = te ? r_names_te[r] : r_names_en[r];
+    // =========================================================================
+    // COMBINED TABLES: MULTI-PLANET RASHI MIDPOINTS (CONJUNCTION + OPT-IN DRISHTI FIELD)
+    // =========================================================================
+    auto print_combined_rashi_midpoints = [&](bool drishti_field) {
+        struct RashiPlanet {
+            string owner;
+            string name;
+            string asp_tag;
+            double in_rashi;
+        };
+
+        vector<RashiPlanet> rashi_buckets[12];
+
+        auto add_chart_planets = [&](const JyotishaEngine& eng, const string& tag) {
+            for (int idx = 0; idx <= 9; idx++) {
+                double lon = get_varga_lon(eng, idx);
+                int r0     = get_varga_rashi(eng, idx);
+                if (r0 < 0 || r0 >= 12) continue;
+                double in_r = lon - (r0 * 30.0);
+                if (in_r < 0.0 || in_r >= 30.0) in_r = fmod(lon + 360.0, 30.0);
+
+                if (!drishti_field) {
+                    rashi_buckets[r0].push_back({tag, get_p_name(idx, eng), "", in_r});
+                } else {
+                    for (const auto& asp : get_hit_aspects(idx)) {
+                        int dest_r = (r0 + asp.r_offset) % 12;
+                        rashi_buckets[dest_r].push_back({tag, get_p_name(idx, eng), asp.tag, in_r});
+                    }
+                }
+            }
+        };
+
+        add_chart_planets(p1, "P1");
+        add_chart_planets(p2, "P2");
+
+        string comb_check_tag = (p3 != nullptr)
+            ? " + P3 TRANSIT & ASPECT CHECK"
+            : (string(" + ") + ((dir_mode == 1) ? "P1" : ((dir_mode == 2) ? "P2" : "P1/P2")) +
+               " HIT & ASPECT CHECK" + (is_d9 ? " [D9 + D1 RTN]" : ""));
+
+        const char* title_en = drishti_field
+            ? "DRISHTI FIELD MULTI-PLANET MIDPOINTS (ALL P1 & P2 RESIDENTS + VEDIC ASPECTS"
+            : "MULTI-PLANET MIDPOINTS (ALL P1 & P2 PLANETS PER RASHI";
+
+        const char* col_list_en = drishti_field
+            ? "Influences in Rashi (Residents + Incoming Vedic Aspects)"
+            : "Planets in Rashi (Sorted by Degree)";
 
         if (html) {
-            printf("<tr><td><b>%s</b></td><td>%zu</td><td><b style='color:#f1c40f;'>%s</b></td><td>%s</td><td>%s</td><td>%s</td></tr>\n",
-                   r_label, bucket.size(),
-                   format_deg(mean_abs).c_str(),
-                   format_deg(span_abs).c_str(),
-                   format_orb(spread).c_str(),
-                   planet_list.c_str());
+            printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s)</h3>",
+                   drishti_field
+                       ? (te ? "రాశివారీ దృష్టి క్షేత్ర మధ్య బిందువులు (Drishti Field Midpoints)"
+                             : "Drishti Field Multi-Planet Midpoints (P1 & P2 Residents + Incoming Vedic Aspects)")
+                       : (te ? "రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (Rashi Multi-Planet Midpoints)"
+                             : "Rashi Multi-Planet Midpoints (All P1 & P2 Planets per Rashi)"),
+                   te ? v_tag_te.c_str() : v_tag_en.c_str());
+            printf("<table class='data-table'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n",
+                   te ? "రాశి" : "Rashi",
+                   te ? "సంఖ్య" : "Cnt",
+                   te ? "సగటు మధ్య బిందువు" : "Mean Midpoint",
+                   te ? "పరిధి కేంద్రం" : "Span Center",
+                   te ? "విస్తృతి" : "Spread",
+                   hit_col_hdr,
+                   te ? "రాశిలోని గ్రహాలు" : col_list_en);
         } else {
-            printf("%-12s | %-3zu | %-16s | %-16s | %-12s | %s\n",
-                   r_label, bucket.size(),
-                   format_deg(mean_abs).c_str(),
-                   format_deg(span_abs).c_str(),
-                   format_orb(spread).c_str(),
-                   planet_list.c_str());
+            printf("\n=========================================================================================================================================================\n");
+            if (te) {
+                printf("=== %s %s ===\n", v_tag_te.c_str(),
+                       drishti_field ? "దృష్టి క్షేత్ర మధ్య బిందువులు (DRISHTI FIELD MIDPOINTS)"
+                                     : "రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (MULTI-PLANET MIDPOINTS)");
+            } else {
+                printf("=== %s %s%s) ===\n",
+                       v_tag_en.c_str(), title_en, comb_check_tag.c_str());
+            }
+            printf("=========================================================================================================================================================\n");
+            printf("%s | %-3s | %s | %s | %s | %s | %s\n",
+                   pad_utf8(te ? "రాశి" : "Rashi", 10).c_str(),
+                   te ? "సం." : "Cnt",
+                   pad_utf8(te ? "సగటు మధ్యం" : "Mean Midpoint", 14).c_str(),
+                   pad_utf8(te ? "పరిధి కేంద్రం" : "Span Center", 14).c_str(),
+                   pad_utf8(te ? "విస్తృతి" : "Spread", 8).c_str(),
+                   pad_utf8(hit_col_hdr, 40).c_str(),
+                   te ? "రాశిలోని గ్రహాలు" : col_list_en);
+            printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
         }
-    }
 
-    if (!any_rashi_mid) {
-        if (html) printf("<tr><td colspan='6' style='text-align:center; color:#888;'>%s</td></tr>\n",
-                         te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more planets.");
-        else      printf("%s\n", te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more planets.");
-    }
+        bool any_rashi_mid = false;
+        for (int r = 0; r < 12; r++) {
+            auto& bucket = rashi_buckets[r];
+            if (bucket.size() < 2) continue;
+            any_rashi_mid = true;
 
-    if (html) printf("</table>\n");
-    else      printf("-------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            sort(bucket.begin(), bucket.end(), [](const RashiPlanet& a, const RashiPlanet& b) {
+                return a.in_rashi < b.in_rashi;
+            });
+
+            double sum_deg = 0.0;
+            for (const auto& e : bucket) sum_deg += e.in_rashi;
+
+            double mean_in_rashi = sum_deg / static_cast<double>(bucket.size());
+            double min_deg = bucket.front().in_rashi;
+            double max_deg = bucket.back().in_rashi;
+            double span_in_rashi = (min_deg + max_deg) / 2.0;
+            double spread = max_deg - min_deg;
+
+            double mean_abs = r * 30.0 + mean_in_rashi;
+            double span_abs = r * 30.0 + span_in_rashi;
+
+            string comb_hits_str = "-";
+            bool comb_has_hit = false;
+            string hits_buf = "";
+
+            if (p3 != nullptr) {
+                // 3-Chart Mode: P3 D1 transits (conjunction + Vedic Graha Drishti) crossing combined P1+P2 midpoints
+                for (int pi = 0; pi <= 9; pi++) {
+                    double p3_lon = fmod(p3->planet_lons[pi], 360.0);
+                    if (p3_lon < 0.0) p3_lon += 360.0;
+
+                    for (const auto& asp : get_hit_aspects(pi)) {
+                        double cast_lon = fmod(p3_lon + asp.angle, 360.0);
+                        double s_mean = signed_diff_360(cast_lon, mean_abs) * p3_dir[pi];
+                        double s_span = signed_diff_360(cast_lon, span_abs) * p3_dir[pi];
+
+                        if (std::abs(s_mean) <= p3_orb || std::abs(s_span) <= p3_orb) {
+                            comb_has_hit = true;
+                            string ptag = make_ptag(pi, *p3, p3_retro, false, asp.tag);
+                            char hbuf[192];
+                            if (bucket.size() == 2) {
+                                snprintf(hbuf, sizeof(hbuf), "%s(M=S:%s)", ptag.c_str(), fmt_signed_d_m(s_mean).c_str());
+                            } else {
+                                snprintf(hbuf, sizeof(hbuf), "%s(M:%s, S:%s)",
+                                         ptag.c_str(), fmt_signed_d_m(s_mean).c_str(), fmt_signed_d_m(s_span).c_str());
+                            }
+                            if (!hits_buf.empty()) hits_buf += "; ";
+                            hits_buf += hbuf;
+                        }
+                    }
+                }
+            } else {
+                // 2-Chart Mode: P1 and/or P2 planets (conjunction + Vedic Graha Drishti) hitting combined P1+P2 midpoints
+                auto eval_combined_hit = [&](const JyotishaEngine& eng, const int ed[10], const bool er[10], const char* owner_tag) {
+                    auto check_lon = [&](int pi, double lon, bool rtn_d1) {
+                        for (const auto& asp : get_hit_aspects(pi)) {
+                            double cast_lon = fmod(lon + asp.angle, 360.0);
+                            double s_mean = signed_diff_360(cast_lon, mean_abs) * ed[pi];
+                            double s_span = signed_diff_360(cast_lon, span_abs) * ed[pi];
+
+                            if (std::abs(s_mean) <= p3_orb || std::abs(s_span) <= p3_orb) {
+                                comb_has_hit = true;
+                                string ptag = make_ptag(pi, eng, er, rtn_d1, asp.tag);
+                                char hbuf[192];
+                                if (bucket.size() == 2) {
+                                    snprintf(hbuf, sizeof(hbuf), "%s:%s(M=S:%s)",
+                                             owner_tag, ptag.c_str(), fmt_signed_d_m(s_mean).c_str());
+                                } else {
+                                    snprintf(hbuf, sizeof(hbuf), "%s:%s(M:%s, S:%s)",
+                                             owner_tag, ptag.c_str(), fmt_signed_d_m(s_mean).c_str(), fmt_signed_d_m(s_span).c_str());
+                                }
+                                if (!hits_buf.empty()) hits_buf += "; ";
+                                hits_buf += hbuf;
+                            }
+                        }
+                    };
+
+                    for (int pi = 0; pi <= 9; pi++) {
+                        check_lon(pi, get_varga_lon(eng, pi), false);
+                        if (is_d9) {
+                            double lon_d1 = fmod(eng.planet_lons[pi], 360.0);
+                            if (lon_d1 < 0.0) lon_d1 += 360.0;
+                            check_lon(pi, lon_d1, true);
+                        }
+                    }
+                };
+
+                if (run_p1_to_p2) eval_combined_hit(p1, p1_dir, p1_retro, "P1");
+                if (run_p2_to_p1) eval_combined_hit(p2, p2_dir, p2_retro, "P2");
+            }
+
+            if (!hits_buf.empty()) comb_hits_str = hits_buf;
+
+            string planet_list = "";
+            for (size_t k = 0; k < bucket.size(); k++) {
+                int pd = static_cast<int>(bucket[k].in_rashi);
+                int pm = static_cast<int>(round((bucket[k].in_rashi - pd) * 60.0));
+                if (pm >= 60) { pm -= 60; pd += 1; }
+                char pbuf[160];
+                if (bucket[k].asp_tag.empty()) {
+                    snprintf(pbuf, sizeof(pbuf), "%s:%s(%02d°%02d')",
+                             bucket[k].owner.c_str(), bucket[k].name.c_str(), pd, pm);
+                } else {
+                    snprintf(pbuf, sizeof(pbuf), "%s:%s[%s](%02d°%02d')",
+                             bucket[k].owner.c_str(), bucket[k].name.c_str(), bucket[k].asp_tag.c_str(), pd, pm);
+                }
+                planet_list += pbuf;
+                if (k + 1 < bucket.size()) planet_list += ", ";
+            }
+
+            bool is_tight_df = (drishti_field && spread <= 12.0);
+            string spread_disp = format_orb_short(spread) + (is_tight_df ? "*" : "");
+            const char* r_label = te ? r_names_te[r] : r_names_en[r];
+
+            if (html) {
+                const char* hit_col = comb_has_hit ? "#f1c40f" : "#777";
+                const char* spr_col = is_tight_df ? "#2ecc71" : "inherit";
+                printf("<tr><td><b>%s</b></td><td>%zu</td><td><b style='color:#f1c40f;'>%s</b></td><td>%s</td><td><b style='color:%s;'>%s</b></td><td><b style='color:%s;'>%s</b></td><td>%s</td></tr>\n",
+                       r_label, bucket.size(), format_deg(mean_abs).c_str(), format_deg(span_abs).c_str(),
+                       spr_col, spread_disp.c_str(), hit_col, comb_hits_str.c_str(), planet_list.c_str());
+            } else {
+                const char* col_on  = comb_has_hit ? "\033[1;33m" : "\033[0;90m";
+                const char* spr_on  = is_tight_df ? "\033[1;32m" : "";
+                const char* col_off = "\033[0m";
+                printf("%s | %-3zu | %s | %s | %s%s%s | %s%s%s | %s\n",
+                       pad_utf8(r_label, 10).c_str(), bucket.size(),
+                       pad_utf8(format_deg(mean_abs), 14).c_str(),
+                       pad_utf8(format_deg(span_abs), 14).c_str(),
+                       spr_on, pad_utf8(spread_disp, 8).c_str(), (is_tight_df ? col_off : ""),
+                       col_on, pad_utf8(comb_hits_str, 40).c_str(), col_off, planet_list.c_str());
+            }
+        }
+
+        if (!any_rashi_mid) {
+            if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>%s</td></tr>\n",
+                             te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more entries.");
+            else      printf("%s\n", te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more entries.");
+        }
+
+        if (html) {
+            printf("</table>\n");
+            if (drishti_field) {
+                printf("<p style='color:#2ecc71; font-size:12px; margin-top:4px;'><b>Legend:</b> * = Tight Drishti Field (Spread &le; 12.0&deg; — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.</p>\n");
+            }
+        } else {
+            printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            if (drishti_field) {
+                printf("Legend: * = Tight Drishti Field (Spread <= 12.0° — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.\n");
+            }
+        }
+    };
+
+    print_combined_rashi_midpoints(false);
+    if (show_drishti_field) {
+        print_combined_rashi_midpoints(true);
+    }
 
     if (!has_timeframe) return;
 
@@ -12698,12 +13365,12 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             if (c.asp_name == "1st (Conjunction)") {
                 trigger_points.push_back(c.mid_pt);
             } else if (dir_mode == 1) {
-                trigger_points.push_back(c.abs_d2); // P1 -> P2: activates receiving P2 point
+                trigger_points.push_back(c.abs_d2);
             } else if (dir_mode == 2) {
-                trigger_points.push_back(c.abs_d1); // P2 -> P1: activates receiving P1 point
+                trigger_points.push_back(c.abs_d1);
             } else {
-                trigger_points.push_back(c.abs_d1); // Bidirectional: activates P1 anchor
-                trigger_points.push_back(c.abs_d2); // Bidirectional: activates P2 anchor
+                trigger_points.push_back(c.abs_d1);
+                trigger_points.push_back(c.abs_d2);
             }
 
             for (double target_lon : trigger_points) {
@@ -12713,11 +13380,11 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
                         double cur = jd;
                         double step_ref = 1.0 / 24.0;
-                        while (get_dist(get_t_lon(t_p, cur), target_lon) <= 2.0 && jd - cur < 30.0) cur -= step_ref;
+                        while (get_dist(get_t_lon(t_p, cur), target_lon) <= 2.0 && jd - cur < 120.0) cur -= step_ref;
                         double e_in = cur + step_ref;
 
                         cur = jd;
-                        while (get_dist(get_t_lon(t_p, cur), target_lon) <= 2.0 && cur - jd < 30.0) cur += step_ref;
+                        while (get_dist(get_t_lon(t_p, cur), target_lon) <= 2.0 && cur - jd < 120.0) cur += step_ref;
                         double e_out = cur - step_ref;
 
                         double e_peak = e_in; double min_d = 999.0;
@@ -12740,7 +13407,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     for (const auto& h : mutual_hits) {
         bool dup = false;
         for (const auto& fh : filtered_hits) {
-            if (h.t_planet == fh.t_planet && h.c.p1 == fh.c.p1 && h.c.p2 == fh.c.p2 && std::abs(h.e_peak - fh.e_peak) < 5.0) {
+            if (h.t_planet == fh.t_planet && h.c.p1 == fh.c.p1 && h.c.p2 == fh.c.p2 && std::abs(h.e_peak - fh.e_peak) < 15.0) {
                 dup = true; break;
             }
         }
@@ -12781,7 +13448,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
         int y, m, d; double jut;
         swe_revjul(hit.e_peak + (p1.location.tz_offset / 24.0), SE_GREG_CAL, &y, &m, &d, &jut);
-        char date_buf[32]; snprintf(date_buf, sizeof(date_buf), "%02d/%02d/%04d", d, m, y);
+        char date_buf[48]; snprintf(date_buf, sizeof(date_buf), "%02d/%02d/%04d", d, m, y);
         string date_str = string(date_buf);
 
         if (html) {
@@ -12800,6 +13467,715 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
     if (html) printf("</table>\n");
     else      printf("----------------------------------------------------------------------------------------------------------------------------\n");
+}
+
+struct MixedDegTarget {
+    string planet_str;
+    string target_str;
+    bool is_dms;
+    int d, m, s;
+};
+
+void search_mixed_degree_overlap(JyotishaEngine& eng,
+                                 const vector<MixedDegTarget>& raw_targets,
+                                 int s_year, int e_year, int s_month,
+                                 bool is_lifespan, bool include_aspects,
+                                 bool include_mutual, double orb_limit) {
+    bool html = eng.html_mode;
+    bool exact_instant_mode = (orb_limit == 0.0);
+    double dms_orb = (orb_limit < 0.0) ? 2.0 : orb_limit;
+    bool strict_natal_orb = (orb_limit > 0.0);
+
+    struct SubTarget {
+        bool is_dms;        // Exact Sign + D M S
+        bool is_natal;      // Natal Planet/Lagna
+        int target_rashi;   // 0..11
+        int natal_idx;      // 0..9 if is_natal
+        double target_lon;  // 0..360 if is_dms or is_natal
+        string short_tag;   // e.g., "Kan", "Mak", "Mit", "N-Lag"
+    };
+
+    struct ResolvedTarget {
+        int p_idx;          // 1..9 (Transit planet)
+        bool has_dms;
+        bool has_natal;
+        vector<SubTarget> options; // OR condition: ANY option matching satisfies this planet
+        string label;
+    };
+
+    auto get_p_name_local = [&](int idx) {
+        if (idx == 0) return string("Lagna");
+        return string(p_names_full[idx]);
+    };
+
+    auto signed_diff_360 = [](double lon, double target_lon) {
+        return fmod(lon - target_lon + 540.0, 360.0) - 180.0;
+    };
+
+    auto pad_utf8 = [](const string& s, size_t width) {
+        size_t vis = 0;
+        for (unsigned char c : s) if ((c & 0xC0) != 0x80) vis++;
+        return (vis >= width) ? s : (s + string(width - vis, ' '));
+    };
+
+    auto fmt_deg_short = [&](double lon) {
+        double norm = fmod(lon, 360.0);
+        if (norm < 0.0) norm += 360.0;
+        int deg = static_cast<int>(norm);
+        int min = static_cast<int>(round((norm - deg) * 60.0));
+        if (min >= 60) { min -= 60; deg += 1; }
+        int r = (deg / 30) % 12;
+        deg %= 30;
+        char buf[64];
+        snprintf(buf, sizeof(buf), "%02d°%s %02d'", deg, eng.get_short_rashi(r).c_str(), min);
+        return string(buf);
+    };
+
+    auto fmt_signed_dm = [](double signed_deg) {
+        char sign = (signed_deg < -1e-9) ? '-' : '+';
+        double mag = std::abs(signed_deg);
+        int od = static_cast<int>(mag);
+        int om = static_cast<int>(round((mag - od) * 60.0));
+        if (om >= 60) { om -= 60; od += 1; }
+        char buf[48];
+        if (od == 0 && om == 0) snprintf(buf, sizeof(buf), "0°00'");
+        else                    snprintf(buf, sizeof(buf), "%c%d°%02d'", sign, od, om);
+        return string(buf);
+    };
+
+    auto fmt_jd_local = [&](double jd, bool with_sec) {
+        int y, m, d; double jut;
+        swe_revjul(jd + (eng.location.tz_offset / 24.0), SE_GREG_CAL, &y, &m, &d, &jut);
+        int hh = static_cast<int>(jut);
+        double rem = (jut - hh) * 60.0;
+        int mm = static_cast<int>(rem);
+        int ss = static_cast<int>(round((rem - mm) * 60.0));
+        if (ss >= 60) { ss -= 60; mm += 1; }
+        if (mm >= 60) { mm -= 60; hh += 1; }
+        if (hh >= 24) {
+            swe_revjul(jd + (eng.location.tz_offset / 24.0) + (1.0 / 86400.0), SE_GREG_CAL, &y, &m, &d, &jut);
+            hh = 0; mm = 0; ss = 0;
+        }
+        char buf[96];
+        if (with_sec) snprintf(buf, sizeof(buf), "%02d/%02d/%04d %02d:%02d:%02d", d, m, y, hh, mm, ss);
+        else          snprintf(buf, sizeof(buf), "%02d/%02d/%04d %02d:%02d", d, m, y, hh, mm);
+        return string(buf);
+    };
+
+    auto fmt_dur = [](double days) {
+        long long total_min = static_cast<long long>(round(days * 1440.0));
+        if (total_min < 1) total_min = 1;
+        long long dd = total_min / 1440;
+        long long hh = (total_min % 1440) / 60;
+        long long mm = total_min % 60;
+        char buf[64];
+        if (dd > 0) snprintf(buf, sizeof(buf), "%lldd %02lldh %02lldm", dd, hh, mm);
+        else        snprintf(buf, sizeof(buf), "%lldh %02lldm", hh, mm);
+        return string(buf);
+    };
+
+    // Resolve all targets (splitting comma-separated OR lists)
+    vector<ResolvedTarget> targets;
+    for (const auto& rt : raw_targets) {
+        int p_idx = eng.get_planet_idx(rt.planet_str);
+        if (p_idx < 1 || p_idx > 9) {
+            printf("Error: '%s' is not a valid transiting Graha (Surya..Ketu).\n", rt.planet_str.c_str());
+            return;
+        }
+
+        ResolvedTarget res{};
+        res.p_idx = p_idx;
+        res.has_dms = false;
+        res.has_natal = false;
+
+        vector<string> parts;
+        size_t pos = 0;
+        while (pos <= rt.target_str.size()) {
+            size_t comma = rt.target_str.find(',', pos);
+            string tok = (comma == string::npos) ? rt.target_str.substr(pos) : rt.target_str.substr(pos, comma - pos);
+            if (!tok.empty()) parts.push_back(tok);
+            if (comma == string::npos) break;
+            pos = comma + 1;
+        }
+        if (parts.empty()) {
+            printf("Error: Empty target for '%s'.\n", rt.planet_str.c_str());
+            return;
+        }
+
+        string opt_labels = "";
+        for (size_t k = 0; k < parts.size(); k++) {
+            const string& tok = parts[k];
+            SubTarget st{};
+            st.is_dms = rt.is_dms;
+            st.is_natal = false;
+            st.natal_idx = -1;
+
+            if (rt.is_dms) {
+                int r_idx = eng.get_rashi_idx(tok);
+                if (r_idx < 0 || r_idx > 11) {
+                    printf("Error: '%s' is not a valid Rashi.\n", tok.c_str());
+                    return;
+                }
+                st.target_rashi = r_idx;
+                st.target_lon = r_idx * 30.0 + rt.d + (rt.m / 60.0) + (rt.s / 3600.0);
+                st.short_tag = eng.get_short_rashi(r_idx);
+                res.has_dms = true;
+                char lbuf[96];
+                snprintf(lbuf, sizeof(lbuf), "%02d°%s %02d'%02d\"",
+                         rt.d, eng.get_short_rashi(r_idx).c_str(), rt.m, rt.s);
+                opt_labels += lbuf;
+            } else {
+                int r_idx = eng.get_rashi_idx(tok);
+                if (r_idx != -1) {
+                    st.target_rashi = r_idx;
+                    st.target_lon = r_idx * 30.0 + 15.0;
+                    st.short_tag = eng.get_short_rashi(r_idx);
+                    opt_labels += st.short_tag;
+                } else {
+                    int n_idx = eng.get_planet_idx(tok);
+                    if (n_idx < 0 || n_idx > 9) {
+                        printf("Error: '%s' is not a recognized Rashi or Natal planet.\n", tok.c_str());
+                        return;
+                    }
+                    st.is_natal = true;
+                    st.natal_idx = n_idx;
+                    st.target_rashi = eng.planet_rashis[n_idx];
+                    st.target_lon = fmod(eng.planet_lons[n_idx] + 360.0, 360.0);
+                    st.short_tag = "N-" + get_p_name_local(n_idx);
+                    res.has_natal = true;
+                    opt_labels += "Natal " + get_p_name_local(n_idx) + "(" + fmt_deg_short(st.target_lon) + ")";
+                }
+            }
+            if (k + 1 < parts.size()) opt_labels += " | ";
+            res.options.push_back(st);
+        }
+
+        if (parts.size() > 1) {
+            res.label = get_p_name_local(p_idx) + " -> [" + opt_labels + "]";
+        } else if (res.has_dms || res.has_natal) {
+            res.label = get_p_name_local(p_idx) + " -> " + opt_labels;
+        } else {
+            res.label = get_p_name_local(p_idx) + " -> " + opt_labels + " (Rashi)";
+        }
+        targets.push_back(res);
+    }
+
+    // Time boundaries
+    double start_jd, end_jd;
+    string scope_str;
+    if (e_year > 0) {
+        start_jd = swe_julday(s_year, 1, 1, 0.0 - eng.location.tz_offset, SE_GREG_CAL);
+        end_jd   = swe_julday(e_year + 1, 1, 1, 0.0 - eng.location.tz_offset, SE_GREG_CAL);
+        scope_str = is_lifespan
+            ? ("LIFESPAN (" + to_string(s_year) + " - " + to_string(e_year) + ", 120 Years)")
+            : ("Years: " + to_string(s_year) + " - " + to_string(e_year));
+    } else if (s_month > 0) {
+        start_jd = swe_julday(s_year, s_month, 1, 0.0 - eng.location.tz_offset, SE_GREG_CAL);
+        int nm = (s_month == 12) ? 1 : s_month + 1;
+        int ny = (s_month == 12) ? s_year + 1 : s_year;
+        end_jd   = swe_julday(ny, nm, 1, 0.0 - eng.location.tz_offset, SE_GREG_CAL);
+        char sbuf[48]; snprintf(sbuf, sizeof(sbuf), "%02d/%04d", s_month, s_year);
+        scope_str = string("Month: ") + sbuf;
+    } else {
+        start_jd = swe_julday(s_year, 1, 1, 0.0 - eng.location.tz_offset, SE_GREG_CAL);
+        end_jd   = swe_julday(s_year + 1, 1, 1, 0.0 - eng.location.tz_offset, SE_GREG_CAL);
+        scope_str = "Year: " + to_string(s_year);
+    }
+
+    // Aspects helper
+    struct AspDef { double angle; int r_offset; const char* tag; };
+    auto get_asps = [](int p_idx, bool allow_aspects) {
+        vector<AspDef> v;
+        v.push_back({0.0, 0, ""});
+        if (!allow_aspects) return v;
+        v.push_back({180.0, 6, "7th"});
+        if (p_idx == 3) { v.push_back({90.0, 3, "4th"}); v.push_back({210.0, 7, "8th"}); }
+        else if (p_idx == 5 || p_idx == 8 || p_idx == 9) { v.push_back({120.0, 4, "5th"}); v.push_back({240.0, 8, "9th"}); }
+        else if (p_idx == 7) { v.push_back({60.0, 2, "3rd"}); v.push_back({270.0, 9, "10th"}); }
+        return v;
+    };
+
+    auto get_t_state = [&](int p_idx, double jd, double& lon, double& vel) {
+        double xx[6]; char serr[256];
+        int se_map[9] = {SE_SUN, SE_MOON, SE_MARS, SE_MERCURY, SE_JUPITER, SE_VENUS, SE_SATURN, eng.node_calc_type, eng.node_calc_type};
+        swe_calc_ut(jd, se_map[p_idx - 1], eng.iflag | SEFLG_SPEED, xx, serr);
+        lon = (p_idx == 9) ? fmod(xx[0] + 180.0, 360.0) : fmod(xx[0], 360.0);
+        if (lon < 0.0) lon += 360.0;
+        vel = xx[3];
+    };
+
+    struct TargetEval {
+        bool matched;
+        double lon;
+        double vel;
+        double signed_sep; // Tightest separation across matched DMS/Natal options
+        string asp_tag;    // Display tag (e.g., "7th", "5th->Kan,9th->Mak", "Mit")
+    };
+
+    auto eval_one = [&](const ResolvedTarget& t, double jd, double active_dms_orb) -> TargetEval {
+        TargetEval out{false, 0.0, 0.0, 999.0, ""};
+        get_t_state(t.p_idx, jd, out.lon, out.vel);
+        int tr = static_cast<int>(out.lon / 30.0) % 12;
+        int mdir = (out.vel < 0.0) ? -1 : 1;
+        bool multi_opt = (t.options.size() > 1);
+
+        vector<string> tags;
+        auto add_tag = [&](const string& tg) {
+            if (tg.empty()) return;
+            for (const auto& ex : tags) if (ex == tg) return;
+            tags.push_back(tg);
+        };
+
+        for (const auto& opt : t.options) {
+            // Forward: Transit -> Target
+            for (const auto& asp : get_asps(t.p_idx, include_aspects)) {
+                if (opt.is_dms) {
+                    double cast_lon = fmod(out.lon + asp.angle, 360.0);
+                    double s_sep = signed_diff_360(cast_lon, opt.target_lon) * mdir;
+                    if (std::abs(s_sep) <= active_dms_orb) {
+                        if (!out.matched || std::abs(s_sep) < std::abs(out.signed_sep)) {
+                            out.signed_sep = s_sep;
+                        }
+                        out.matched = true;
+                        if (multi_opt) add_tag(asp.tag[0] ? (string(asp.tag) + "->" + opt.short_tag) : opt.short_tag);
+                        else           add_tag(asp.tag);
+                    }
+                } else {
+                    if ((tr + asp.r_offset) % 12 != opt.target_rashi) continue;
+                    double cast_lon = fmod(out.lon + asp.angle, 360.0);
+                    double s_sep = signed_diff_360(cast_lon, opt.target_lon) * mdir;
+                    if (!opt.is_natal || !strict_natal_orb || std::abs(s_sep) <= active_dms_orb) {
+                        if (!out.matched || std::abs(s_sep) < std::abs(out.signed_sep)) {
+                            out.signed_sep = s_sep;
+                        }
+                        out.matched = true;
+                        if (multi_opt) add_tag(asp.tag[0] ? (string(asp.tag) + "->" + opt.short_tag) : opt.short_tag);
+                        else           add_tag(asp.tag);
+                    }
+                }
+            }
+
+            // Reverse: Natal -> Transit (if mutual enabled on a Natal option)
+            if (opt.is_natal && include_mutual && opt.natal_idx >= 1 && opt.natal_idx <= 9) {
+                for (const auto& asp : get_asps(opt.natal_idx, true)) {
+                    if (asp.r_offset == 0 || asp.r_offset == 6) continue;
+                    if ((opt.target_rashi + asp.r_offset) % 12 != tr) continue;
+                    double nat_cast = fmod(opt.target_lon + asp.angle, 360.0);
+                    double s_sep = signed_diff_360(out.lon, nat_cast) * mdir;
+                    if (!strict_natal_orb || std::abs(s_sep) <= active_dms_orb) {
+                        if (!out.matched || std::abs(s_sep) < std::abs(out.signed_sep)) {
+                            out.signed_sep = s_sep;
+                        }
+                        out.matched = true;
+                        if (multi_opt) add_tag(string("N-") + asp.tag + "->" + opt.short_tag);
+                        else           add_tag(string("N-") + asp.tag);
+                    }
+                }
+            }
+        }
+
+        for (size_t k = 0; k < tags.size(); k++) {
+            out.asp_tag += tags[k];
+            if (k + 1 < tags.size()) out.asp_tag += ",";
+        }
+        return out;
+    };
+
+    // State signature: empty if any target fails; otherwise identifies the active sign/OR-match combination
+    auto eval_sig = [&](double jd, double active_dms_orb) -> string {
+        string sig = "";
+        for (const auto& t : targets) {
+            TargetEval ev = eval_one(t, jd, active_dms_orb);
+            if (!ev.matched) return "";
+            sig += ev.asp_tag;
+            sig += "|";
+        }
+        return sig;
+    };
+
+    // Max daily speeds (deg/day) for adaptive stepping: index 1..9
+    const double max_spd[10] = {0.0, 1.05, 15.5, 0.85, 2.25, 0.26, 1.30, 0.15, 0.12, 0.12};
+
+    int orb_target_count = 0;
+    bool has_exact_capable = false;
+    for (const auto& t : targets) {
+        if (t.has_dms || (t.has_natal && strict_natal_orb)) orb_target_count++;
+        if (t.has_dms || t.has_natal) has_exact_capable = true;
+    }
+
+    // Pick tightest & slowest target (weighted by option count) as anchor
+    int anchor_idx = 0;
+    double best_score = 1e9;
+    for (size_t k = 0; k < targets.size(); k++) {
+        bool is_tight = targets[k].has_dms || (targets[k].has_natal && (strict_natal_orb || exact_instant_mode));
+        double score = max_spd[targets[k].p_idx] * static_cast<double>(targets[k].options.size()) * (is_tight ? 1.0 : 100.0);
+        if (score < best_score) { best_score = score; anchor_idx = static_cast<int>(k); }
+    }
+
+    // Header
+    string target_summary = "";
+    for (size_t k = 0; k < targets.size(); k++) {
+        target_summary += targets[k].label;
+        if (k + 1 < targets.size()) target_summary += "  +  ";
+    }
+
+    char mode_buf[128];
+    if (exact_instant_mode)       snprintf(mode_buf, sizeof(mode_buf), "EXACT CROSSING (0°00')");
+    else if (orb_target_count > 0) snprintf(mode_buf, sizeof(mode_buf), "±%.2f° Orb (override with orb=<deg> or 'exact')", dms_orb);
+    else                          snprintf(mode_buf, sizeof(mode_buf), "Whole-Sign Rashi Match (0° to 30°)");
+
+    if (html) {
+        printf("<h3 style='color: var(--accent); margin-top: 20px;'>MULTI-PLANET DEGREE / RASHI OR-OVERLAP SCANNER</h3>\n");
+        printf("<p style='color:#aaa;'><b>Targets:</b> %s<br><b>Scope:</b> %s | <b>Match Mode:</b> %s | <b>Aspects:</b> %s</p>\n",
+               target_summary.c_str(), scope_str.c_str(), mode_buf,
+               include_mutual ? "Mutual" : (include_aspects ? "Transit->Target" : "Conjunction Only"));
+    } else {
+        printf("\n=========================================================================================================================================================\n");
+        printf("=== MULTI-PLANET DEGREE / RASHI OR-OVERLAP SCANNER ===\n");
+        printf("Targets : %s\n", target_summary.c_str());
+        printf("Scope   : %s | Mode: %s | Aspects: %s\n",
+               scope_str.c_str(), mode_buf,
+               include_mutual ? "Mutual" : (include_aspects ? "Transit->Target" : "Conjunction Only"));
+        printf("=========================================================================================================================================================\n");
+    }
+
+    // =========================================================================
+    // MODE A: EXACT CROSSING INSTANT ('exact' or 'orb=0')
+    // =========================================================================
+    if (exact_instant_mode) {
+        if (!has_exact_capable) {
+            printf("Note: 'exact' / 'orb=0' requires at least one Exact DMS or Natal target.\n");
+            return;
+        }
+        const auto& anc = targets[anchor_idx];
+        double step = std::min(1.0, std::max(1.0 / 24.0, 2.0 / max_spd[anc.p_idx]));
+
+        struct ExactHit { double jd; string detail; };
+        vector<ExactHit> hits;
+
+        for (const auto& opt : anc.options) {
+            if (!opt.is_dms && !opt.is_natal) continue;
+            for (const auto& asp : get_asps(anc.p_idx, include_aspects)) {
+                double prev_jd = start_jd;
+                double lon0, vel0;
+                get_t_state(anc.p_idx, prev_jd, lon0, vel0);
+                double prev_d = signed_diff_360(fmod(lon0 + asp.angle, 360.0), opt.target_lon);
+
+                for (double jd = start_jd + step; jd <= end_jd + step * 0.5; jd += step) {
+                    double cur_jd = std::min(jd, end_jd);
+                    double lon1, vel1;
+                    get_t_state(anc.p_idx, cur_jd, lon1, vel1);
+                    double cur_d = signed_diff_360(fmod(lon1 + asp.angle, 360.0), opt.target_lon);
+
+                    if (std::abs(prev_d) < 30.0 && std::abs(cur_d) < 30.0 &&
+                        ((prev_d <= 0.0 && cur_d >= 0.0) || (prev_d >= 0.0 && cur_d <= 0.0))) {
+                        double lo = prev_jd, hi = cur_jd, d_lo = prev_d;
+                        for (int it = 0; it < 24; it++) {
+                            double mid = 0.5 * (lo + hi);
+                            double lm, vm; get_t_state(anc.p_idx, mid, lm, vm);
+                            double dm = signed_diff_360(fmod(lm + asp.angle, 360.0), opt.target_lon);
+                            if ((d_lo <= 0.0 && dm <= 0.0) || (d_lo >= 0.0 && dm >= 0.0)) { lo = mid; d_lo = dm; }
+                            else { hi = mid; }
+                        }
+                        double cross_jd = 0.5 * (lo + hi);
+                        bool dup = false;
+                        for (const auto& h : hits) if (std::abs(h.jd - cross_jd) < 0.25) dup = true;
+
+                        if (!dup) {
+                            bool all_ok = true;
+                            string det = "";
+                            for (size_t k = 0; k < targets.size(); k++) {
+                                double local_orb = (static_cast<int>(k) == anchor_idx) ? 0.05 : 0.5;
+                                TargetEval ev = eval_one(targets[k], cross_jd, local_orb);
+                                if (!ev.matched) { all_ok = false; break; }
+                                string ptag = get_p_name_local(targets[k].p_idx);
+                                if (targets[k].p_idx <= 7 && ev.vel < 0.0) ptag += "[R]";
+                                if (!ev.asp_tag.empty()) ptag += "[" + ev.asp_tag + "]";
+                                det += ptag + "(" + fmt_deg_short(ev.lon) + ")";
+                                if (k + 1 < targets.size()) det += " + ";
+                            }
+                            if (all_ok) hits.push_back({cross_jd, det});
+                        }
+                    }
+                    prev_jd = cur_jd;
+                    prev_d = cur_d;
+                    if (cur_jd >= end_jd) break;
+                }
+            }
+        }
+
+        sort(hits.begin(), hits.end(), [](const ExactHit& a, const ExactHit& b) { return a.jd < b.jd; });
+
+        if (hits.empty()) {
+            printf("No exact crossing alignments found in this range. (Try default ±2.0° orb or 'orb=1'.)\n");
+        } else {
+            if (html) {
+                printf("<table class='data-table'><tr><th>Exact Date & Time</th><th>Planetary Positions at Exact Crossing</th></tr>\n");
+                for (const auto& h : hits) printf("<tr><td><b>%s</b></td><td>%s</td></tr>\n", fmt_jd_local(h.jd, true).c_str(), h.detail.c_str());
+                printf("</table>\n");
+            } else {
+                printf("%-21s | %s\n", "Exact Date & Time", "Planetary Positions at Exact Crossing");
+                printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+                for (const auto& h : hits) printf("%-21s | %s\n", fmt_jd_local(h.jd, true).c_str(), h.detail.c_str());
+                printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+                printf("Total Exact Alignments: %zu\n", hits.size());
+            }
+        }
+        return;
+    }
+
+    // =========================================================================
+    // MODE B: OVERLAP WINDOWS (Whole-Sign Rashi/OR + Exact DMS/Orb)
+    // =========================================================================
+    double anc_spd = max_spd[targets[anchor_idx].p_idx];
+    bool anc_tight = targets[anchor_idx].has_dms || (targets[anchor_idx].has_natal && strict_natal_orb);
+    double coarse_step = anc_tight
+        ? std::min(1.0, std::max(1.0 / 48.0, (dms_orb / anc_spd) * 0.45))
+        : std::min(1.0, std::max(0.25, (25.0 / anc_spd) * 0.25));
+
+    // Stage 1: Extract anchor candidate intervals
+    vector<pair<double, double>> anchor_intervals;
+    bool in_anc = false;
+    double a_start = start_jd;
+    for (double jd = start_jd; jd <= end_jd; jd += coarse_step) {
+        bool ok = eval_one(targets[anchor_idx], jd, dms_orb).matched;
+        if (ok && !in_anc) {
+            in_anc = true;
+            a_start = std::max(start_jd, jd - coarse_step);
+        } else if (!ok && in_anc) {
+            in_anc = false;
+            double a_end = std::min(end_jd, jd);
+            if (!anchor_intervals.empty() && a_start <= anchor_intervals.back().second) {
+                anchor_intervals.back().second = std::max(anchor_intervals.back().second, a_end);
+            } else {
+                anchor_intervals.push_back({a_start, a_end});
+            }
+        }
+    }
+    if (in_anc) {
+        if (!anchor_intervals.empty() && a_start <= anchor_intervals.back().second) {
+            anchor_intervals.back().second = end_jd;
+        } else {
+            anchor_intervals.push_back({a_start, end_jd});
+        }
+    }
+
+    // Determine adaptive fine step across all targets
+    double fine_step = 0.25;
+    for (const auto& t : targets) {
+        bool t_tight = t.has_dms || (t.has_natal && strict_natal_orb);
+        double need = t_tight
+            ? (dms_orb / max_spd[t.p_idx]) * 0.45
+            : (25.0 / max_spd[t.p_idx]) * 0.25;
+        if (need < fine_step) fine_step = need;
+    }
+    fine_step = std::max(1.0 / 96.0, std::min(0.25, fine_step));
+
+    struct OverlapWin {
+        double start_jd, end_jd, peak_jd;
+        double peak_signed_sep;
+        bool single_dms;
+        string sig;
+        string detail;
+    };
+    vector<OverlapWin> windows;
+
+    auto compute_peak = [&](OverlapWin& w) {
+        double best_jd = 0.5 * (w.start_jd + w.end_jd);
+        double best_metric = 0.0;
+        double best_signed = 0.0;
+
+        if (orb_target_count > 0) {
+            int samples = std::max(24, std::min(400, static_cast<int>((w.end_jd - w.start_jd) / (1.0 / 96.0))));
+            best_metric = 1e9;
+
+            for (int s = 0; s <= samples; s++) {
+                double tjd = w.start_jd + (w.end_jd - w.start_jd) * (static_cast<double>(s) / samples);
+                double metric = 0.0;
+                double first_signed = 0.0;
+                bool got_orb = false;
+                for (const auto& t : targets) {
+                    if (!t.has_dms && !(t.has_natal && strict_natal_orb)) continue;
+                    TargetEval ev = eval_one(t, tjd, dms_orb + 0.05);
+                    double asep = std::abs(ev.signed_sep);
+                    if (asep > metric) metric = asep;
+                    if (!got_orb) { first_signed = ev.signed_sep; got_orb = true; }
+                }
+                if (metric < best_metric) {
+                    best_metric = metric;
+                    best_jd = tjd;
+                    best_signed = first_signed;
+                }
+            }
+
+            double step_m = (w.end_jd - w.start_jd) / samples;
+            double r_lo = std::max(w.start_jd, best_jd - step_m);
+            double r_hi = std::min(w.end_jd, best_jd + step_m);
+            for (int s = 0; s <= 40; s++) {
+                double tjd = r_lo + (r_hi - r_lo) * (static_cast<double>(s) / 40.0);
+                double metric = 0.0;
+                double first_signed = 0.0;
+                bool got_orb = false;
+                for (const auto& t : targets) {
+                    if (!t.has_dms && !(t.has_natal && strict_natal_orb)) continue;
+                    TargetEval ev = eval_one(t, tjd, dms_orb + 0.05);
+                    double asep = std::abs(ev.signed_sep);
+                    if (asep > metric) metric = asep;
+                    if (!got_orb) { first_signed = ev.signed_sep; got_orb = true; }
+                }
+                if (metric < best_metric) {
+                    best_metric = metric;
+                    best_jd = tjd;
+                    best_signed = first_signed;
+                }
+            }
+        }
+
+        w.peak_jd = best_jd;
+        w.single_dms = (orb_target_count == 1);
+        w.peak_signed_sep = w.single_dms ? best_signed : best_metric;
+
+        string det = "";
+        for (size_t k = 0; k < targets.size(); k++) {
+            TargetEval ev = eval_one(targets[k], best_jd, dms_orb + 0.05);
+            string ptag = get_p_name_local(targets[k].p_idx);
+            if (targets[k].p_idx <= 7 && ev.vel < 0.0) ptag += "[R]";
+            if (!ev.asp_tag.empty()) ptag += "[" + ev.asp_tag + "]";
+            if (targets[k].has_dms || (targets[k].has_natal && strict_natal_orb)) {
+                det += ptag + "(" + fmt_deg_short(ev.lon) + ", " + fmt_signed_dm(ev.signed_sep) + ")";
+            } else {
+                det += ptag + "(" + fmt_deg_short(ev.lon) + ")";
+            }
+            if (k + 1 < targets.size()) det += " + ";
+        }
+        w.detail = det;
+    };
+
+    // Stage 2: Fine multi-target sweep inside anchor intervals (splitting cleanly on OR/aspect transitions)
+    for (const auto& iv : anchor_intervals) {
+        double jd = iv.first;
+        while (jd <= iv.second) {
+            double prev_jd = jd;
+            string active_sig = eval_sig(jd, dms_orb);
+            if (!active_sig.empty()) {
+                // Bisect start where eval_sig == active_sig
+                double lo = std::max(start_jd, jd - fine_step);
+                double hi = jd;
+                double w_start = lo;
+                if (eval_sig(lo, dms_orb) != active_sig) {
+                    for (int it = 0; it < 16; it++) {
+                        double mid = 0.5 * (lo + hi);
+                        if (eval_sig(mid, dms_orb) == active_sig) hi = mid;
+                        else lo = mid;
+                    }
+                    w_start = hi;
+                }
+
+                // Advance while state signature remains identical
+                double cur = jd + fine_step;
+                while (cur <= end_jd && eval_sig(cur, dms_orb) == active_sig) cur += fine_step;
+
+                // Bisect exact end of this state
+                lo = cur - fine_step;
+                hi = std::min(end_jd, cur);
+                double w_end = hi;
+                if (eval_sig(hi, dms_orb) != active_sig) {
+                    for (int it = 0; it < 16; it++) {
+                        double mid = 0.5 * (lo + hi);
+                        if (eval_sig(mid, dms_orb) == active_sig) lo = mid;
+                        else hi = mid;
+                    }
+                    w_end = lo;
+                }
+
+                if (!windows.empty() && windows.back().sig == active_sig && w_start <= windows.back().end_jd + 0.02) {
+                    windows.back().end_jd = std::max(windows.back().end_jd, w_end);
+                    compute_peak(windows.back());
+                } else {
+                    OverlapWin w{w_start, w_end, w_start, 0.0, false, active_sig, ""};
+                    compute_peak(w);
+                    windows.push_back(w);
+                }
+
+                if (w_end >= end_jd - 1e-6) break;
+                // Step 1 minute past boundary so adjacent OR sign transitions are captured seamlessly
+                jd = w_end + (1.0 / 1440.0);
+                if (jd <= prev_jd) jd = prev_jd + fine_step;
+            } else {
+                jd += fine_step;
+            }
+        }
+    }
+
+    if (windows.empty()) {
+        if (html) printf("<p style='color:#888;'>No simultaneous overlap windows found in this range.</p>\n");
+        else      printf("No simultaneous overlap windows found in this range.\n=========================================================================================================================================================\n");
+        return;
+    }
+
+    auto fmt_peak_sep = [&](const OverlapWin& w, bool for_html) {
+        if (w.single_dms) {
+            if (std::abs(w.peak_signed_sep) < (1.0 / 120.0)) return string(for_html ? "0°00' EXACT" : "0°00' *");
+            return fmt_signed_dm(w.peak_signed_sep);
+        }
+        double mag = std::abs(w.peak_signed_sep);
+        int od = static_cast<int>(mag), om = static_cast<int>(round((mag - od) * 60.0));
+        if (om >= 60) { om -= 60; od += 1; }
+        char sb[48];
+        snprintf(sb, sizeof(sb), "%d°%02d'", od, om);
+        return string(sb);
+    };
+
+    if (html) {
+        if (orb_target_count > 0) {
+            printf("<table class='data-table'><tr><th>Window Start</th><th>Window End</th><th>Duration</th><th>Peak Time (DMS Sep)</th><th>Positions at Peak</th></tr>\n");
+            for (const auto& w : windows) {
+                string pk = fmt_jd_local(w.peak_jd, false) + " (" + fmt_peak_sep(w, true) + ")";
+                printf("<tr><td>%s</td><td>%s</td><td>%s</td><td><b style='color:#f1c40f;'>%s</b></td><td>%s</td></tr>\n",
+                       fmt_jd_local(w.start_jd, true).c_str(), fmt_jd_local(w.end_jd, true).c_str(),
+                       fmt_dur(w.end_jd - w.start_jd).c_str(), pk.c_str(), w.detail.c_str());
+            }
+        } else {
+            printf("<table class='data-table'><tr><th>Window Start</th><th>Window End</th><th>Duration</th><th>Planetary Positions (at Midpoint)</th></tr>\n");
+            for (const auto& w : windows) {
+                printf("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n",
+                       fmt_jd_local(w.start_jd, true).c_str(), fmt_jd_local(w.end_jd, true).c_str(),
+                       fmt_dur(w.end_jd - w.start_jd).c_str(), w.detail.c_str());
+            }
+        }
+        printf("</table>\n");
+    } else {
+        if (orb_target_count > 0) {
+            printf("%-19s | %-19s | %-12s | %-28s | %s\n",
+                   "Window Start", "Window End", "Duration", "Peak Time (DMS Sep)", "Positions at Peak");
+            printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            for (const auto& w : windows) {
+                string pk = fmt_jd_local(w.peak_jd, false) + " (" + fmt_peak_sep(w, false) + ")";
+                printf("%-19s | %-19s | %-11s | %s | %s\n",
+                       fmt_jd_local(w.start_jd, true).c_str(),
+                       fmt_jd_local(w.end_jd, true).c_str(),
+                       fmt_dur(w.end_jd - w.start_jd).c_str(),
+                       pad_utf8(pk, 28).c_str(),
+                       w.detail.c_str());
+            }
+            printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            printf("Summary : %zu simultaneous overlap window(s) found.  (* = exact 0°00' crossing inside window; -pre/+post relative to motion)\n", windows.size());
+        } else {
+            printf("%-19s | %-19s | %-12s | %s\n",
+                   "Window Start", "Window End", "Duration", "Planetary Positions (at Midpoint)");
+            printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            for (const auto& w : windows) {
+                printf("%-19s | %-19s | %-11s | %s\n",
+                       fmt_jd_local(w.start_jd, true).c_str(),
+                       fmt_jd_local(w.end_jd, true).c_str(),
+                       fmt_dur(w.end_jd - w.start_jd).c_str(),
+                       w.detail.c_str());
+            }
+            printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            printf("Summary : %zu simultaneous overlap window(s) found.\n", windows.size());
+        }
+        printf("=========================================================================================================================================================\n");
+    }
 }
 
 void calculate_synastry(const JyotishaEngine& p1, const JyotishaEngine& p2, string g1 = "", string g2 = "") {
@@ -14127,9 +15503,16 @@ GLOBAL FLAGS (can be placed anywhere in the command):
       degree <planet|all> <sign> <deg> <min> <sec> <Y> [M] [D]
       degree <p1> <s1> <d1> <m1> <sec1> <p2> <s2> <d2> <m2> <sec2> <Y> [M]
 
-  [C] MULTI-TARGET (2, 3, OR N-PLANET) SIMULTANEOUS OVERLAP
-      degree <p1> <target1> <p2> <target2> [<p3> <target3> ...]
-             [Y | Y1 Y2 | Y1-Y2 | Y M] [aspects] [mutual] [orb | orb=<deg>]
+  [C] MULTI-TARGET & COMMA-SEPARATED OR-LIST OVERLAP (RASHI / NATAL / EXACT DMS)
+      degree <p1> <t1[,t2,...] | sign[,sign...] D M [S]> [p2 ...]
+             [Y | Y1 Y2 | Y1-Y2 | Y M] [aspects] [mutual] [orb | orb=<deg> | exact]
+
+      * Use commas (no spaces) for OR targets on any planet: e.g. Guru Kanya,Makara,Mithuna
+      * Mix Rashi, OR-lists, Natal Planet/Lagna, and Exact DMS freely in any order.
+
+      * Mix Rashi, Natal Planet/Lagna, and Exact DMS freely in any order.
+      * When an Exact DMS target is present with no year given, auto-scans LIFESPAN (120 years)
+        at ±2.0° orb (override with 'orb=<deg>', or use 'exact' / 'orb=0' for exact-second crossings).
 
       Targets : <target> can be ANY Rashi (mesha, tula, ...) OR Natal Planet/Lagna (sun, moon,
                 mangal, budha, guru, shukra, shani, rahu, ketu, lagna). Mix freely!
@@ -14164,9 +15547,10 @@ GLOBAL FLAGS (can be placed anywhere in the command):
 --------------------------------------------------------------------------------------------------------
   collision <planet> [D<n>] <Y> [M] [D]
                         Single-chart transit collision scanner
-  collision <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [D9|both] [P1|P2] [Y | Y1 Y2 | Y M D [Y2]]
-                        Synastry overlays & Rashi midpoints (D1 default, 'D9' Navamsha, or 'both';
-                        'P1' = P1->P2 only, 'P2' = P2->P1 only) + Cross-Transit Destiny Sweeper
+  collision <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [D9|both] [P1|P2]
+            [Y | Y1 Y2 | Y M D [Y2] | P3_Y P3_M P3_D P3_H P3_Min P3_S [P3_City] [orb=2]]
+                        Synastry overlays & Rashi midpoints; passing P3 date/time/city adds a
+                        P3 Transit Midpoint Crossing (±2° orb) column (works on D1, D9, or both).
   match <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [M|F M|F]
                         Ashtakoota & directional synastry compatibility
   match_predict <StartY> <EndY> <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [M|F M|F]
@@ -14498,10 +15882,13 @@ int main(int argc, char *argv[]) {
                         JyotishaEngine p2_engine(m_y, m_m, m_d, m_h, m_min, m_s, *it2, json_mode, telugu_ui, html_ui, use_savana, use_true_node);
                         p2_engine.calculate_chart();
 
-                        // Parse optional D1/D9/both + P1/P2 direction flags + trailing numeric timeframe parameters
+                        // Parse optional D1/D9/both + P1/P2 + aspects + orb=<deg> + P3 snapshot or timeframe
                         bool req_d1 = false, req_d9 = false;
                         bool req_p1 = false, req_p2 = false;
+                        bool req_aspects = false;
+                        double p3_orb = 2.0;
                         vector<int> time_nums;
+                        string p3_city = "";
 
                         for (int i = 16; i < clean_argc; i++) {
                             string tok = clean_argv[i];
@@ -14519,8 +15906,25 @@ int main(int argc, char *argv[]) {
                             } else if (strcasecmp(tok.c_str(), "p2") == 0 || strcasecmp(tok.c_str(), "--p2") == 0 ||
                                        strcasecmp(tok.c_str(), "p2->p1") == 0) {
                                 req_p2 = true;
+                            } else if (strcasecmp(tok.c_str(), "aspects") == 0 || strcasecmp(tok.c_str(), "aspect") == 0 ||
+                                       strcasecmp(tok.c_str(), "drishti") == 0) {
+                                req_aspects = true;
+                            } else if (tok.size() > 4 && strncasecmp(tok.c_str(), "orb=", 4) == 0) {
+                                try {
+                                    double v = stod(tok.substr(4));
+                                    if (v > 0.0 && v <= 30.0) p3_orb = v;
+                                } catch (...) {}
+                            } else if (tok.find(':') != string::npos && !tok.empty() && isdigit(static_cast<unsigned char>(tok[0]))) {
+                                int hh = 0, mm = 0, ss = 0;
+                                if (sscanf(tok.c_str(), "%d:%d:%d", &hh, &mm, &ss) >= 2) {
+                                    time_nums.push_back(hh);
+                                    time_nums.push_back(mm);
+                                    time_nums.push_back(ss);
+                                }
                             } else if (!tok.empty() && isdigit(static_cast<unsigned char>(tok[0]))) {
                                 time_nums.push_back(stoi(tok));
+                            } else if (p3_city.empty()) {
+                                p3_city = tok;
                             }
                         }
                         if (!req_d1 && !req_d9) req_d1 = true; // Default: D1 only
@@ -14529,23 +15933,26 @@ int main(int argc, char *argv[]) {
                         if (req_p1 && !req_p2) dir_mode = 1;
                         else if (req_p2 && !req_p1) dir_mode = 2;
 
+                        // If 6 date/time numbers are provided -> P3 Transit Snapshot mode
+                        bool has_p3 = (time_nums.size() >= 6);
                         int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
-                        bool has_timeframe = !time_nums.empty();
+                        bool has_timeframe = false;
 
-                        if (time_nums.size() == 1) {
-                            s_year = time_nums[0];
-                        } else if (time_nums.size() == 2) {
-                            s_year = time_nums[0];
-                            if (time_nums[1] > 1000) e_year = time_nums[1];
-                            else s_month = time_nums[1];
-                        } else if (time_nums.size() >= 3) {
-                            s_year  = time_nums[0];
-                            s_month = time_nums[1];
-                            s_day   = time_nums[2];
-                            if (time_nums.size() >= 4) e_year = time_nums[3];
-                        }
+                        if (!has_p3 && !time_nums.empty()) {
+                            has_timeframe = true;
+                            if (time_nums.size() == 1) {
+                                s_year = time_nums[0];
+                            } else if (time_nums.size() == 2) {
+                                s_year = time_nums[0];
+                                if (time_nums[1] > 1000) e_year = time_nums[1];
+                                else s_month = time_nums[1];
+                            } else if (time_nums.size() >= 3) {
+                                s_year  = time_nums[0];
+                                s_month = time_nums[1];
+                                s_day   = time_nums[2];
+                                if (time_nums.size() >= 4) e_year = time_nums[3];
+                            }
 
-                        if (has_timeframe) {
                             string timeframe = "Target Tracking Horizon: ";
                             for (size_t k = 0; k < time_nums.size(); k++) {
                                 timeframe += to_string(time_nums[k]);
@@ -14555,14 +15962,36 @@ int main(int argc, char *argv[]) {
                             else         printf("\n[%s]\n", timeframe.c_str());
                         }
 
-                        if (req_d1) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 1, dir_mode);
-                        if (req_d9) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 9, dir_mode);
+                        auto run_synastry = [&](const JyotishaEngine* p3_ptr) {
+                            if (req_d1) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 1, dir_mode, p3_ptr, p3_orb, req_aspects);
+                            if (req_d9) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 9, dir_mode, p3_ptr, p3_orb, req_aspects);
+                        };
+						
+                        if (has_p3) {
+                            auto it3 = it; // Default to P1 city if P3 city omitted
+                            if (!p3_city.empty()) {
+                                it3 = find_if(city_db.begin(), city_db.end(), [&](const City& c) {
+                                    return strcasecmp(c.name.c_str(), p3_city.c_str()) == 0;
+                                });
+                                if (it3 == city_db.end()) {
+                                    printf("Error: Transit (P3) City '%s' not found.\n", p3_city.c_str());
+                                    return 1;
+                                }
+                            }
+                            JyotishaEngine p3_engine(time_nums[0], time_nums[1], time_nums[2],
+                                                     time_nums[3], time_nums[4], time_nums[5],
+                                                     *it3, json_mode, telugu_ui, html_ui, use_savana, use_true_node);
+                            p3_engine.calculate_chart();
+                            run_synastry(&p3_engine);
+                        } else {
+                            run_synastry(nullptr);
+                        }
                     } else {
                         printf("Error: Synastry collision requires Person 2 details.\n");
-                        printf("Usage: collision <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [D9|both] [P1|P2] [Target Year/Range]\n");
+                        printf("Usage: collision <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [D9|both] [P1|P2] [Timeframe | P3_Y P3_M P3_D P3_H P3_Min P3_S [P3_City] [orb=2]]\n");
                     }
-					
-                } else {
+                }
+				else {
                     // It's a word (e.g., "sun", "jupiter"), so run the original Single Chart Transit Collision
                     string col_planet = clean_argv[9];
                     int v_num = 1;
@@ -14679,12 +16108,14 @@ int main(int argc, char *argv[]) {
                            strcasecmp(a.c_str(), "reverse") == 0) {
                     include_mutual  = true;
                     include_aspects = true;
+                } else if (strcasecmp(a.c_str(), "exact") == 0) {
+                    orb_limit = 0.0;
                 } else if (strcasecmp(a.c_str(), "orb") == 0) {
                     orb_limit = 2.0;
                 } else if (a.size() > 4 && strncasecmp(a.c_str(), "orb=", 4) == 0) {
                     try {
                         double v = stod(a.substr(4));
-                        if (v > 0.0 && v <= 30.0) orb_limit = v;
+                        if (v >= 0.0 && v <= 30.0) orb_limit = v;
                     } catch (...) {}
                 } else if (strcasecmp(a.c_str(), "sort=planet") == 0) {
                     sort_type = "planet";
@@ -14694,31 +16125,64 @@ int main(int argc, char *argv[]) {
                     deg_pos_args.push_back(a);
                 }
             }
+
             auto is_uint = [](const string& s) {
                 if (s.empty()) return false;
                 for (unsigned char c : s) if (!isdigit(c)) return false;
                 return true;
             };
-            auto is_signed_int = [](const string& s) {
-                if (s.empty()) return false;
-                size_t start = (s[0] == '-') ? 1 : 0;
-                if (start == s.size()) return false;
-                for (size_t i = start; i < s.size(); i++) {
-                    if (!isdigit(static_cast<unsigned char>(s[i]))) return false;
+
+            auto is_year_or_range = [&](const string& tok) -> bool {
+                if (is_uint(tok)) return true;
+                size_t dash = tok.find('-');
+                if (dash != string::npos && dash > 0 && dash + 1 < tok.size()) {
+                    return is_uint(tok.substr(0, dash)) && is_uint(tok.substr(dash + 1));
                 }
-                return true;
+                return false;
             };
 
-            // 1. DUAL EXACT DEGREE SEARCH
-            // Syntax: degree p1 s1 d1 m1 sec1 p2 s2 d2 m2 sec2 year [month]
-            if (deg_pos_args.size() >= 11 &&
+            // Parses [Y | Y M | Y M D | Y1 Y2 | Y1-Y2] starting at deg_pos_args[pos]
+            auto parse_deg_timeframe = [&](size_t pos, int& out_sy, int& out_sm, int& out_sd, int& out_ey) -> bool {
+                out_sy = 0; out_sm = 0; out_sd = 0; out_ey = 0;
+                if (pos >= deg_pos_args.size()) return false;
+                const string& t1 = deg_pos_args[pos];
+                size_t dash = t1.find('-');
+                if (dash != string::npos && dash > 0 && dash + 1 < t1.size() &&
+                    is_uint(t1.substr(0, dash)) && is_uint(t1.substr(dash + 1))) {
+                    out_sy = stoi(t1.substr(0, dash));
+                    out_ey = stoi(t1.substr(dash + 1));
+                    if (out_ey < out_sy) std::swap(out_sy, out_ey);
+                    return true;
+                }
+                if (is_uint(t1)) {
+                    out_sy = stoi(t1);
+                    if (pos + 1 < deg_pos_args.size() && is_uint(deg_pos_args[pos + 1])) {
+                        int val2 = stoi(deg_pos_args[pos + 1]);
+                        if (val2 >= 1 && val2 <= 12) {
+                            out_sm = val2;
+                            if (pos + 2 < deg_pos_args.size() && is_uint(deg_pos_args[pos + 2])) {
+                                out_sd = stoi(deg_pos_args[pos + 2]);
+                            }
+                        } else {
+                            out_ey = val2;
+                        }
+                    }
+                    if (out_ey > 0 && out_ey < out_sy) std::swap(out_sy, out_ey);
+                    return true;
+                }
+                return false;
+            };
+
+            // 1. DUAL EXACT DEGREE SEARCH (2-planet DMS + Year / Month / Year Range, no orb/aspects override)
+            // Syntax: degree p1 s1 d1 m1 sec1 p2 s2 d2 m2 sec2 <Y | Y M | Y1 Y2 | Y1-Y2>
+            if (!include_aspects && orb_limit < 0.0 && deg_pos_args.size() >= 11 &&
                 engine.get_planet_idx(deg_pos_args[0]) != -1 &&
                 engine.get_rashi_idx(deg_pos_args[1]) != -1 &&
                 is_uint(deg_pos_args[2]) && is_uint(deg_pos_args[3]) && is_uint(deg_pos_args[4]) &&
                 engine.get_planet_idx(deg_pos_args[5]) != -1 &&
                 engine.get_rashi_idx(deg_pos_args[6]) != -1 &&
                 is_uint(deg_pos_args[7]) && is_uint(deg_pos_args[8]) && is_uint(deg_pos_args[9]) &&
-                is_uint(deg_pos_args[10])) {
+                is_year_or_range(deg_pos_args[10])) {
 
                 string p1 = deg_pos_args[0], s1 = deg_pos_args[1];
                 int d1 = stoi(deg_pos_args[2]), m1 = stoi(deg_pos_args[3]), sec1 = stoi(deg_pos_args[4]);
@@ -14726,145 +16190,224 @@ int main(int argc, char *argv[]) {
                 string p2 = deg_pos_args[5], s2 = deg_pos_args[6];
                 int d2 = stoi(deg_pos_args[7]), m2 = stoi(deg_pos_args[8]), sec2 = stoi(deg_pos_args[9]);
 
-                int s_year  = stoi(deg_pos_args[10]);
-                int s_month = (deg_pos_args.size() >= 12 && is_uint(deg_pos_args[11])) ? stoi(deg_pos_args[11]) : 0;
+                int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
+                parse_deg_timeframe(10, s_year, s_month, s_day, e_year);
 
-                engine.search_dual_exact_degree(p1, s1, d1, m1, sec1, p2, s2, d2, m2, sec2, s_year, s_month);
+                engine.search_dual_exact_degree(p1, s1, d1, m1, sec1, p2, s2, d2, m2, sec2, s_year, s_month, e_year);
                 printf("\n"); fflush(stdout);
                 return 0;
             }
 
-            // 2. MULTI-TARGET (2, 3, OR N) RASHI / NATAL PLANET OVERLAP SEARCH
-            // Syntax: degree p1 target1 p2 target2 [p3 target3 ...] [year] [month] [aspects]
-            vector<pair<string, string>> overlap_targets;
+            // 2. MULTI-TARGET (2, 3, OR N) & COMMA-SEPARATED OR-TARGET OVERLAP SEARCH
+            // Syntax: degree p1 <t1[,t2,...] | sign[,sign...] D M [S]> [p2 ...] [Y | Y1 Y2 | Y1-Y2 | Y M] [aspects] [mutual] [orb=<deg>|exact]
+            auto is_valid_target_list = [&](const string& tok) -> bool {
+                if (tok.empty()) return false;
+                size_t p = 0;
+                int cnt = 0;
+                while (p <= tok.size()) {
+                    size_t c = tok.find(',', p);
+                    string part = (c == string::npos) ? tok.substr(p) : tok.substr(p, c - p);
+                    if (part.empty() || !engine.is_valid_rashi_or_natal(part)) return false;
+                    cnt++;
+                    if (c == string::npos) break;
+                    p = c + 1;
+                }
+                return cnt > 0;
+            };
+
+            auto is_all_rashis_list = [&](const string& tok) -> bool {
+                if (tok.empty()) return false;
+                size_t p = 0;
+                int cnt = 0;
+                while (p <= tok.size()) {
+                    size_t c = tok.find(',', p);
+                    string part = (c == string::npos) ? tok.substr(p) : tok.substr(p, c - p);
+                    if (part.empty() || engine.get_rashi_idx(part) == -1) return false;
+                    cnt++;
+                    if (c == string::npos) break;
+                    p = c + 1;
+                }
+                return cnt > 0;
+            };
+
+            vector<MixedDegTarget> mixed_targets;
+            bool has_dms_target = false;
+            bool has_or_target  = false;
             size_t idx = 0;
+
             while (idx + 1 < deg_pos_args.size() &&
                    !is_uint(deg_pos_args[idx]) && !is_uint(deg_pos_args[idx + 1]) &&
+                   strcasecmp(deg_pos_args[idx].c_str(), "all") != 0 &&
                    engine.get_planet_idx(deg_pos_args[idx]) != -1 &&
-                   engine.is_valid_rashi_or_natal(deg_pos_args[idx + 1])) {
-                overlap_targets.push_back({deg_pos_args[idx], deg_pos_args[idx + 1]});
-                idx += 2;
-            }
+                   is_valid_target_list(deg_pos_args[idx + 1])) {
 
-            
-			if (overlap_targets.size() >= 2) {
-                time_t now_t = time(nullptr);
-                tm* now_tm = localtime(&now_t);
-                int s_year  = now_tm->tm_year + 1900;
-                int e_year  = 0;
-                int s_month = 0;
+                string p_tok = deg_pos_args[idx];
+                string t_tok = deg_pos_args[idx + 1];
+                if (t_tok.find(',') != string::npos) has_or_target = true;
 
-                if (idx < deg_pos_args.size()) {
-                    string t1 = deg_pos_args[idx];
-                    size_t dash = t1.find('-');
-                    if (dash != string::npos && dash > 0 && dash + 1 < t1.size() &&
-                        is_uint(t1.substr(0, dash)) && is_uint(t1.substr(dash + 1))) {
-                        // Supports "2023-2030" hyphen syntax
-                        s_year = stoi(t1.substr(0, dash));
-                        e_year = stoi(t1.substr(dash + 1));
-                        idx++;
-                    } else if (is_uint(t1)) {
-                        s_year = stoi(t1);
-                        idx++;
-                        if (idx < deg_pos_args.size() && is_uint(deg_pos_args[idx])) {
-                            int val2 = stoi(deg_pos_args[idx++]);
-                            if (val2 >= 1 && val2 <= 12) {
-                                s_month = val2;
-                            } else {
-                                e_year = val2;
+                // Detect exact DMS following a Rashi (or comma-separated Rashi list): <sign[,sign...]> <deg 0..29> <min 0..59> [<sec 0..59>]
+                if (is_all_rashis_list(t_tok) && idx + 3 < deg_pos_args.size() &&
+                    is_uint(deg_pos_args[idx + 2]) && is_uint(deg_pos_args[idx + 3])) {
+                    int dv = stoi(deg_pos_args[idx + 2]);
+                    int mv = stoi(deg_pos_args[idx + 3]);
+                    if (dv >= 0 && dv < 30 && mv >= 0 && mv < 60) {
+                        int sv = 0;
+                        size_t consumed = 4;
+                        if (idx + 4 < deg_pos_args.size() && is_uint(deg_pos_args[idx + 4])) {
+                            int sv_cand = stoi(deg_pos_args[idx + 4]);
+                            if (sv_cand >= 0 && sv_cand < 60) {
+                                sv = sv_cand;
+                                consumed = 5;
                             }
                         }
+                        mixed_targets.push_back({p_tok, t_tok, true, dv, mv, sv});
+                        has_dms_target = true;
+                        idx += consumed;
+                        continue;
                     }
                 }
 
-                if (e_year > 0 && e_year < s_year) {
-                    std::swap(s_year, e_year);
+                mixed_targets.push_back({p_tok, t_tok, false, 0, 0, 0});
+                idx += 2;
+            }
+
+            if (mixed_targets.size() >= 2 || (mixed_targets.size() == 1 && has_or_target)) {
+                time_t now_t = time(nullptr);
+                tm* now_tm = localtime(&now_t);
+                int s_year  = has_dms_target ? year : (now_tm->tm_year + 1900);
+                int e_year  = has_dms_target ? (year + 120) : 0;
+                int s_month = 0;
+                bool is_lifespan = has_dms_target;
+
+                int tf_sy = 0, tf_sm = 0, tf_sd = 0, tf_ey = 0;
+                if (parse_deg_timeframe(idx, tf_sy, tf_sm, tf_sd, tf_ey)) {
+                    s_year  = tf_sy;
+                    s_month = tf_sm;
+                    e_year  = tf_ey;
+                    is_lifespan = false;
                 }
 
-                engine.search_multi_rashi_overlap(overlap_targets, s_year, s_month, include_aspects, include_mutual, orb_limit, e_year);
+                if (has_dms_target || has_or_target) {
+                    search_mixed_degree_overlap(engine, mixed_targets, s_year, e_year, s_month,
+                                                is_lifespan, include_aspects, include_mutual, orb_limit);
+                } else {
+                    vector<pair<string, string>> overlap_targets;
+                    for (const auto& mt : mixed_targets) overlap_targets.push_back({mt.planet_str, mt.target_str});
+                    engine.search_multi_rashi_overlap(overlap_targets, s_year, s_month, include_aspects, include_mutual, orb_limit, e_year);
+                }
                 printf("\n"); fflush(stdout);
                 return 0;
             }
-			
-            // 3. SINGLE DEGREE CATCHES (Includes unified "all" logic)
+
+            // 3. SINGLE DEGREE CATCHES (Unified single-year, month, day, AND Y1 Y2 / Y1-Y2 year ranges)
             if (deg_pos_args.size() >= 2) {
                 string arg1 = deg_pos_args[0];
                 string arg2 = deg_pos_args[1];
 
-                bool arg2_is_year = is_uint(arg2);
+                bool arg2_is_year = is_year_or_range(arg2);
                 string target_arg = arg2_is_year ? "all" : arg2;
                 size_t k_start    = arg2_is_year ? 1 : 2;
 
                 bool is_all_arg1 = (strcasecmp(arg1.c_str(), "all") == 0);
                 bool is_all_arg2 = (strcasecmp(target_arg.c_str(), "all") == 0);
 
+                int src_p_idx = engine.get_planet_idx(arg1);
                 int tgt_p_idx = engine.get_planet_idx(target_arg);
                 int tgt_s_idx = engine.get_rashi_idx(target_arg);
 
-                vector<int> nums;
-                for (size_t k = k_start; k < deg_pos_args.size(); k++) {
-                    if (is_signed_int(deg_pos_args[k])) {
-                        nums.push_back(stoi(deg_pos_args[k]));
+                // Helper to detect Exact DMS (<deg 0..29> [<min 0..59> [<sec 0..59>]]) followed by optional timeframe
+                auto try_parse_dms_and_tf = [&](size_t start_pos, int& d_out, int& m_out, int& s_out,
+                                                int& sy, int& sm, int& sd, int& ey) -> bool {
+                    if (start_pos >= deg_pos_args.size() || !is_uint(deg_pos_args[start_pos])) return false;
+                    int dv = stoi(deg_pos_args[start_pos]);
+                    if (dv < 0 || dv >= 30) return false;
+                    d_out = dv; m_out = 0; s_out = 0;
+                    size_t p = start_pos + 1;
+                    if (p < deg_pos_args.size() && is_uint(deg_pos_args[p]) && stoi(deg_pos_args[p]) < 60) {
+                        m_out = stoi(deg_pos_args[p++]);
+                        if (p < deg_pos_args.size() && is_uint(deg_pos_args[p]) && stoi(deg_pos_args[p]) < 60) {
+                            s_out = stoi(deg_pos_args[p++]);
+                        }
                     }
-                }
+                    parse_deg_timeframe(p, sy, sm, sd, ey);
+                    return true;
+                };
 
                 if (is_all_arg2) {
-                    // Format: <planet> all <year> OR all 2026
-                    int s_year = 0, s_month = 0, s_day = 0;
-                    if (nums.size() >= 1) s_year  = nums[0];
-                    if (nums.size() >= 2) s_month = nums[1];
-                    if (nums.size() >= 3) s_day   = nums[2];
-                    engine.search_planet_all_natal_hits(arg1, s_year, s_month, s_day, include_aspects, sort_type);
+                    // Format: <planet> [all] <Y | Y M | Y M D | Y1 Y2 | Y1-Y2>  OR  all <Y | Y1 Y2 | Y1-Y2>
+                    int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
+                    parse_deg_timeframe(k_start, s_year, s_month, s_day, e_year);
+                    if (e_year > 0) {
+                        for (int yr = s_year; yr <= e_year; yr++) {
+                            engine.search_planet_all_natal_hits(arg1, yr, 0, 0, include_aspects, sort_type);
+                        }
+                    } else {
+                        engine.search_planet_all_natal_hits(arg1, s_year, s_month, s_day, include_aspects, sort_type);
+                    }
                 }
                 else if (is_all_arg1) {
-                    // Format: all <sign> <deg> <min> <sec> <year> OR all <planet/sign> <year>
-                    if (tgt_s_idx != -1 && nums.size() >= 4 && nums[0] < 360) {
-                        int s_deg = nums[0], s_min = nums[1], s_sec = nums[2];
-                        int s_year = nums[3], s_month = 0, s_day = 0;
-                        if (nums.size() >= 5) s_month = nums[4];
-                        if (nums.size() >= 6) s_day   = nums[5];
-                        engine.search_exact_degree("all", target_arg, s_deg, s_min, s_sec, s_year, s_month, s_day);
-                    } else {
-                        int s_year = 0, s_month = 0, s_day = 0;
-                        if (nums.size() >= 1) s_year  = nums[0];
-                        if (nums.size() >= 2) s_month = nums[1];
-                        if (nums.size() >= 3) s_day   = nums[2];
+                    // Format: all <sign> <d> <m> [s] [Y | Y1 Y2 | Y1-Y2]  OR  all <planet/sign> [Y | Y1 Y2 | Y1-Y2]
+                    int s_deg = 0, s_min = 0, s_sec = 0;
+                    int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
 
+                    if (tgt_s_idx != -1 && try_parse_dms_and_tf(k_start, s_deg, s_min, s_sec, s_year, s_month, s_day, e_year)) {
+                        engine.search_exact_degree("all", target_arg, s_deg, s_min, s_sec, s_year, s_month, s_day, e_year);
+                    } else {
+                        parse_deg_timeframe(k_start, s_year, s_month, s_day, e_year);
                         if (tgt_p_idx != -1) {
-                            engine.search_planet_conjunct_planet("all", target_arg, s_year, s_month, s_day, include_aspects, sort_type);
+                            if (e_year > 0) {
+                                for (int yr = s_year; yr <= e_year; yr++) {
+                                    engine.search_planet_conjunct_planet("all", target_arg, yr, 0, 0, include_aspects, sort_type);
+                                }
+                            } else {
+                                engine.search_planet_conjunct_planet("all", target_arg, s_year, s_month, s_day, include_aspects, sort_type);
+                            }
                         } else if (tgt_s_idx != -1) {
-                            engine.search_planet_transit_rashi("all", target_arg, s_year, s_month, s_day, include_aspects, sort_type);
+                            if (e_year > 0) {
+                                for (int yr = s_year; yr <= e_year; yr++) {
+                                    engine.search_planet_transit_rashi("all", target_arg, yr, 0, 0, include_aspects, sort_type);
+                                }
+                            } else {
+                                engine.search_planet_transit_rashi("all", target_arg, s_year, s_month, s_day, include_aspects, sort_type);
+                            }
                         } else {
                             printf("Error: Target '%s' is not a recognized planet or sign.\n", target_arg.c_str());
                         }
                     }
                 }
                 else if (tgt_p_idx != -1) {
-                    // Format: <planet> <planet> <year>
-                    int s_year = 0, s_month = 0, s_day = 0;
-                    if (nums.size() >= 1) s_year  = nums[0];
-                    if (nums.size() >= 2) s_month = nums[1];
-                    if (nums.size() >= 3) s_day   = nums[2];
-                    engine.search_planet_conjunct_planet(arg1, target_arg, s_year, s_month, s_day, include_aspects, sort_type);
-                }
-                else if (tgt_s_idx != -1) {
-                    // Format: <planet> <sign> <year> OR <planet> <sign> <deg> <min> <sec> <year>
-                    if (!nums.empty()) {
-                        if (nums[0] > 1000 || nums.size() < 3) {
-                            int s_year = nums[0], s_month = 0, s_day = 0;
-                            if (nums.size() >= 2) s_month = nums[1];
-                            if (nums.size() >= 3) s_day   = nums[2];
-                            engine.search_planet_transit_rashi(arg1, target_arg, s_year, s_month, s_day, include_aspects, sort_type);
-                        } else {
-                            int s_deg = nums[0], s_min = nums[1], s_sec = nums[2];
-                            int s_year = 0, s_month = 0, s_day = 0;
-                            if (nums.size() >= 4) s_year  = nums[3];
-                            if (nums.size() >= 5) s_month = nums[4];
-                            if (nums.size() >= 6) s_day   = nums[5];
-                            engine.search_exact_degree(arg1, target_arg, s_deg, s_min, s_sec, s_year, s_month, s_day);
+                    // Format: <planet> <natal_planet> [Y | Y M | Y M D | Y1 Y2 | Y1-Y2]
+                    int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
+                    parse_deg_timeframe(k_start, s_year, s_month, s_day, e_year);
+                    if (e_year > 0) {
+                        for (int yr = s_year; yr <= e_year; yr++) {
+                            engine.search_planet_conjunct_planet(arg1, target_arg, yr, 0, 0, include_aspects, sort_type);
                         }
                     } else {
-                        engine.search_planet_transit_rashi(arg1, target_arg, 0, 0, 0, include_aspects, sort_type);
+                        engine.search_planet_conjunct_planet(arg1, target_arg, s_year, s_month, s_day, include_aspects, sort_type);
+                    }
+                }
+                else if (tgt_s_idx != -1) {
+                    // Format: <planet> <sign> <d> <m> [s] [Y | Y1 Y2 | Y1-Y2]  OR  <planet> <sign> [Y | Y1 Y2 | Y1-Y2]
+                    int s_deg = 0, s_min = 0, s_sec = 0;
+                    int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
+
+                    if (try_parse_dms_and_tf(k_start, s_deg, s_min, s_sec, s_year, s_month, s_day, e_year)) {
+                        engine.search_exact_degree(arg1, target_arg, s_deg, s_min, s_sec, s_year, s_month, s_day, e_year);
+                    } else {
+                        parse_deg_timeframe(k_start, s_year, s_month, s_day, e_year);
+                        if (e_year > 0 && src_p_idx >= 1 && src_p_idx <= 9) {
+                            // Continuous single-table multi-year Rashi transit/aspect scan
+                            vector<MixedDegTarget> single_t = {{arg1, target_arg, false, 0, 0, 0}};
+                            search_mixed_degree_overlap(engine, single_t, s_year, e_year, 0,
+                                                        false, include_aspects, include_mutual, orb_limit);
+                        } else if (e_year > 0) {
+                            for (int yr = s_year; yr <= e_year; yr++) {
+                                engine.search_planet_transit_rashi(arg1, target_arg, yr, 0, 0, include_aspects, sort_type);
+                            }
+                        } else {
+                            engine.search_planet_transit_rashi(arg1, target_arg, s_year, s_month, s_day, include_aspects, sort_type);
+                        }
                     }
                 }
                 else {
@@ -14876,6 +16419,7 @@ int main(int argc, char *argv[]) {
             printf("\n"); fflush(stdout);
             return 0;
         }
+		
 		else if (strcasecmp(cmd.c_str(), "return") == 0 ||
                  strcasecmp(cmd.c_str(), "returns") == 0 ||
                  strcasecmp(cmd.c_str(), "resonance") == 0) {

@@ -4513,7 +4513,8 @@ struct ExactDegItem {
     void search_exact_degree_or(const vector<ExactDegItem>& items,
                                 int search_year = 0, int search_month = 0,
                                 int search_day = 0, int end_year = 0,
-                                bool include_aspects = false, bool is_d9 = false) {
+                                bool include_aspects = false, bool is_d9 = false,
+                                int excl_mask = 0) {
         if (items.empty()) return;
 
         if (search_month > 12 && end_year == 0) {
@@ -4523,6 +4524,17 @@ struct ExactDegItem {
         if (search_year > 0 && end_year > 0 && end_year < search_year) {
             std::swap(search_year, end_year);
         }
+
+        auto fmt_excl_list = [&]() -> string {
+            string s = "";
+            for (int pi = 1; pi <= 9; pi++) {
+                if (excl_mask & (1 << pi)) {
+                    if (!s.empty()) s += ",";
+                    s += p_names_full[pi];
+                }
+            }
+            return s;
+        };
 
         auto get_varga_lon_jd = [&](int p_idx, double jd) -> double {
             double lon = fmod(get_planet_lon_on_jd(p_idx, jd), 360.0);
@@ -4584,6 +4596,7 @@ struct ExactDegItem {
         vector<CrossGroup> planet_groups[11];
         vector<int> active_planets;
         string target_summary = "";
+        string excl_str = fmt_excl_list();
 
         for (size_t k = 0; k < items.size(); k++) {
             const auto& it = items[k];
@@ -4592,7 +4605,13 @@ struct ExactDegItem {
 
             vector<int> p_indices;
             if (p_lower == "all") {
-                for (int i = 1; i <= 9; i++) p_indices.push_back(i);
+                for (int i = 1; i <= 9; i++) {
+                    if (!(excl_mask & (1 << i))) p_indices.push_back(i);
+                }
+                if (p_indices.empty()) {
+                    printf("Error: All transiting planets were excluded.\n");
+                    return;
+                }
             } else {
                 int p_idx = get_planet_idx(it.planet_name);
                 if (p_idx == -1) {
@@ -4610,7 +4629,9 @@ struct ExactDegItem {
 
             double target_lon = (s_idx * 30.0) + it.deg + (it.min / 60.0) + (it.sec / 3600.0);
             string tgt_str = fmt_lon_dms(target_lon);
-            string p_hdr = (p_lower == "all") ? "ALL" : ((p_indices[0] == 0) ? "Lagna" : (p_indices[0] == 10 ? "Vertex" : string(p_names_full[p_indices[0]])));
+            string p_hdr = (p_lower == "all")
+                ? (excl_str.empty() ? "ALL" : ("ALL(excl:" + excl_str + ")"))
+                : ((p_indices[0] == 0) ? "Lagna" : (p_indices[0] == 10 ? "Vertex" : string(p_names_full[p_indices[0]])));
             target_summary += p_hdr + " -> " + tgt_str;
             if (k + 1 < items.size()) target_summary += "  OR  ";
 
@@ -4817,10 +4838,11 @@ struct ExactDegItem {
 
     void search_exact_degree(string planet_name, string sign_name, int deg, int min, int sec,
                              int search_year, int search_month, int search_day = 0,
-                             int end_year = 0, bool include_aspects = false, bool is_d9 = false) {
+                             int end_year = 0, bool include_aspects = false, bool is_d9 = false,
+                             int excl_mask = 0) {
         if (include_aspects) {
             search_exact_degree_or({{planet_name, sign_name, deg, min, sec}},
-                                   search_year, search_month, search_day, end_year, true, is_d9);
+                                   search_year, search_month, search_day, end_year, true, is_d9, excl_mask);
             return;
         }
 
@@ -4856,8 +4878,17 @@ struct ExactDegItem {
         transform(p_lower.begin(), p_lower.end(), p_lower.begin(), ::tolower);
 
         vector<int> p_indices;
+        string excl_str = "";
         if (p_lower == "all") {
-            for (int i = 1; i <= 9; i++) p_indices.push_back(i);
+            for (int i = 1; i <= 9; i++) {
+                if (excl_mask & (1 << i)) {
+                    if (!excl_str.empty()) excl_str += ",";
+                    excl_str += p_names_full[i];
+                } else {
+                    p_indices.push_back(i);
+                }
+            }
+            if (p_indices.empty()) { printf("Error: All transiting planets were excluded.\n"); return; }
         } else {
             int p_idx = get_planet_idx(planet_name);
             if (p_idx == -1) { printf("Error: Planet/Point '%s' not recognized.\n", planet_name.c_str()); return; }
@@ -4927,7 +4958,9 @@ struct ExactDegItem {
             }
         }
 
-        string print_name = (p_lower == "all") ? "ALL PLANETS" : ((p_indices[0] == 0) ? (telugu_mode ? "లగ్నం" : "Lagna") : (p_indices[0] == 10) ? "Vertex" : string(p_names_full[p_indices[0]]));
+        string print_name = (p_lower == "all")
+            ? (excl_str.empty() ? "ALL PLANETS" : ("ALL PLANETS (excl: " + excl_str + ")"))
+            : ((p_indices[0] == 0) ? (telugu_mode ? "లగ్నం" : "Lagna") : (p_indices[0] == 10) ? "Vertex" : string(p_names_full[p_indices[0]]));
 
         printf("\n=== EXACT %s DEGREE SEARCH ===\n", is_d9 ? "D9 NAVAMSHA" : "D1 RASI");
         printf("Target: %s arriving at %02d° %s %02d'%02d\"%s\n", print_name.c_str(), deg, rashi_names[s_idx], min, sec, is_d9 ? " (D9)" : "");
@@ -5001,7 +5034,7 @@ struct ExactDegItem {
         if (hits_list.empty()) printf("No events found in the specified timeframe.\n");
         printf("---------------------------------------------------------------------------------------------------\n");
     }
-
+	
 void search_dual_exact_degree(string p1_name, string s1_name, int d1, int min1, int sec1,
                                   string p2_name, string s2_name, int d2, int min2, int sec2,
                                   int search_year, int search_month = 0, int end_year = 0, bool is_d9 = false) {
@@ -13982,6 +14015,790 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     else      printf("----------------------------------------------------------------------------------------------------------------------------\n");
 }
 
+void calculate_triad_collisions(const JyotishaEngine& p1, const JyotishaEngine& p2,
+                                const JyotishaEngine& p3, const JyotishaEngine* p4 = nullptr,
+                                int varga_num = 1, double hit_orb = 2.0,
+                                bool show_drishti_field = false, bool hits_only = false) {
+    bool html = p1.html_mode;
+    bool te   = p1.telugu_mode;
+    const int IDX_VTX = 10;
+    const bool is_d9  = (varga_num == 9);
+
+    string v_tag_en = is_d9 ? "D9 NAVAMSHA" : "D1 RASI";
+    string v_tag_te = is_d9 ? "D9 నవాంశ" : "D1 రాశి";
+
+    const JyotishaEngine* charts[3] = {&p1, &p2, &p3};
+    const char* ctags[3]            = {"P1", "P2", "P3"};
+
+    auto get_varga_lon = [&](const JyotishaEngine& eng, int idx) -> double {
+        double base = fmod(eng.planet_lons[idx], 360.0);
+        if (base < 0.0) base += 360.0;
+        if (is_d9) {
+            double d9 = fmod(base * 9.0, 360.0);
+            if (d9 < 0.0) d9 += 360.0;
+            return d9;
+        }
+        return base;
+    };
+
+    auto get_varga_rashi = [&](const JyotishaEngine& eng, int idx) -> int {
+        if (!is_d9) return eng.planet_rashis[idx];
+        return static_cast<int>(get_varga_lon(eng, idx) / 30.0) % 12;
+    };
+
+    auto signed_diff_360 = [](double lon, double target_lon) {
+        return fmod(lon - target_lon + 540.0, 360.0) - 180.0;
+    };
+
+    auto pad_utf8 = [](const string& s, size_t width) {
+        size_t vis_len = 0;
+        for (unsigned char c : s) if ((c & 0xC0) != 0x80) vis_len++;
+        if (vis_len >= width) return s;
+        return s + string(width - vis_len, ' ');
+    };
+
+    auto format_deg = [&p1](double decimal_degrees) {
+        double norm = fmod(decimal_degrees, 360.0);
+        if (norm < 0.0) norm += 360.0;
+        int d = static_cast<int>(norm); double f_deg = norm - d;
+        int m = static_cast<int>(f_deg * 60.0); int s = static_cast<int>(round((f_deg * 60.0 - m) * 60.0));
+        if (s >= 60) { s -= 60; m += 1; }
+        if (m >= 60) { m -= 60; d += 1; }
+        int rashi = (d / 30) % 12; d = d % 30;
+        char buf[64];
+        snprintf(buf, sizeof(buf), "%02d°%s %02d'%02d\"", d, p1.get_short_rashi(rashi).c_str(), m, s);
+        return string(buf);
+    };
+
+    auto format_orb = [](double orb) {
+        int d = static_cast<int>(orb); double f_deg = orb - d;
+        int m = static_cast<int>(f_deg * 60.0); int s = static_cast<int>(round((f_deg * 60.0 - m) * 60.0));
+        if (s >= 60) { s -= 60; m += 1; }
+        if (m >= 60) { m -= 60; d += 1; }
+        char buf[64]; snprintf(buf, sizeof(buf), "%02d° %02d'%02d\"", d, m, s);
+        return string(buf);
+    };
+
+    auto format_orb_short = [](double orb) {
+        int d = static_cast<int>(orb);
+        int m = static_cast<int>(round((orb - d) * 60.0));
+        if (m >= 60) { m -= 60; d += 1; }
+        char buf[48];
+        snprintf(buf, sizeof(buf), "%02d°%02d'", d, m);
+        return string(buf);
+    };
+
+    auto fmt_signed_d_m = [](double signed_deg) {
+        char sign = (signed_deg < -1e-9) ? '-' : '+';
+        double mag = std::abs(signed_deg);
+        int od = static_cast<int>(mag);
+        int om = static_cast<int>(round((mag - od) * 60.0));
+        if (om >= 60) { om -= 60; od += 1; }
+        char buf[48];
+        if (od == 0 && om == 0) snprintf(buf, sizeof(buf), "0°00'");
+        else                    snprintf(buf, sizeof(buf), "%c%d°%02d'", sign, od, om);
+        return string(buf);
+    };
+
+    auto get_midpoint = [](double l1, double l2) {
+        double diff = std::abs(l1 - l2);
+        if (diff > 180.0) return fmod((l1 + l2 + 360.0) / 2.0, 360.0);
+        return fmod((l1 + l2) / 2.0, 360.0);
+    };
+
+    auto get_p_name = [&](int idx, const JyotishaEngine& eng) {
+        if (idx == 10) return te ? string("వర్టెక్స్") : string("Vertex");
+        if (idx == 0)  return te ? string("లగ్నం") : string("Lagna");
+        return te ? eng.get_planet_name(idx) : string(p_names_full[idx]);
+    };
+
+    auto compute_motion = [](const JyotishaEngine& eng, int out_dir[10], bool out_retro[10]) {
+        out_dir[0] = 1;
+        out_retro[0] = false;
+        int se_map[9] = {SE_SUN, SE_MOON, SE_MARS, SE_MERCURY, SE_JUPITER, SE_VENUS, SE_SATURN, eng.node_calc_type, eng.node_calc_type};
+        for (int pi = 1; pi <= 9; pi++) {
+            double xx[6]; char serr[256];
+            swe_calc_ut(eng.tjd_ut, se_map[pi - 1], eng.iflag | SEFLG_SPEED, xx, serr);
+            out_retro[pi] = (xx[3] < 0.0);
+            out_dir[pi]   = out_retro[pi] ? -1 : 1;
+        }
+    };
+
+    int  c_dir[3][10],   p4_dir[10]   = {1, 1, 1, 1, 1, 1, 1, 1, -1, -1};
+    bool c_retro[3][10], p4_retro[10] = {false};
+    for (int ci = 0; ci < 3; ci++) compute_motion(*charts[ci], c_dir[ci], c_retro[ci]);
+    if (p4 != nullptr) compute_motion(*p4, p4_dir, p4_retro);
+
+    auto make_ptag = [&](int pi, const JyotishaEngine& eng, const bool retro[10],
+                         bool rtn_d1 = false, const string& asp_tag = "") {
+        string ptag = get_p_name(pi, eng);
+        vector<string> flags;
+        if (pi >= 1 && pi <= 7 && retro[pi]) flags.push_back("R");
+        if (rtn_d1) flags.push_back("D1");
+        if (!asp_tag.empty()) flags.push_back(asp_tag);
+        if (!flags.empty()) {
+            ptag += "[";
+            for (size_t k = 0; k < flags.size(); k++) {
+                ptag += flags[k];
+                if (k + 1 < flags.size()) ptag += ",";
+            }
+            ptag += "]";
+        }
+        return ptag;
+    };
+
+    static const char* r_names_en[12] = {
+        "Mesha", "Vrishabha", "Mithuna", "Karka", "Simha", "Kanya",
+        "Tula", "Vrishchika", "Dhanu", "Makara", "Kumbha", "Meena"
+    };
+    static const char* r_names_te[12] = {
+        "మేషం", "వృషభం", "మిథునం", "కర్కాటకం", "సింహం", "కన్య",
+        "తుల", "వృశ్చికం", "ధనుస్సు", "మకరం", "కుంభం", "మీనం"
+    };
+
+    auto fmt_chart_mask = [](int mask) -> string {
+        string s = "";
+        if (mask & 1) s += "P1";
+        if (mask & 2) { if (!s.empty()) s += "+"; s += "P2"; }
+        if (mask & 4) { if (!s.empty()) s += "+"; s += "P3"; }
+        return s;
+    };
+
+    auto get_aspects = [](int p_idx) {
+        struct AspectDef { double angle; string name; int r_offset; };
+        vector<AspectDef> aspects;
+        aspects.push_back({0.0, "1st (Conjunction)", 0});
+        aspects.push_back({180.0, "7th Aspect", 6});
+        if (p_idx == 10) return aspects;
+        if (p_idx == 3) {
+            aspects.push_back({90.0, "4th Aspect", 3});
+            aspects.push_back({210.0, "8th Aspect", 7});
+        } else if (p_idx == 5 || p_idx == 8 || p_idx == 9) {
+            aspects.push_back({120.0, "5th Aspect", 4});
+            aspects.push_back({240.0, "9th Aspect", 8});
+        } else if (p_idx == 7) {
+            aspects.push_back({60.0, "3rd Aspect", 2});
+            aspects.push_back({270.0, "10th Aspect", 9});
+        }
+        return aspects;
+    };
+
+    struct HitAspDef { double angle; int r_offset; const char* tag; };
+    auto get_hit_aspects = [](int pi) {
+        vector<HitAspDef> v;
+        v.push_back({0.0, 0, ""});
+        if (pi == 0 || pi == 10) return v;
+        if (pi != 8 && pi != 9) v.push_back({180.0, 6, "7th"});
+        if (pi == 3) {
+            v.push_back({90.0, 3, "4th"});
+            v.push_back({210.0, 7, "8th"});
+        } else if (pi == 5 || pi == 8 || pi == 9) {
+            v.push_back({120.0, 4, "5th"});
+            v.push_back({240.0, 8, "9th"});
+        } else if (pi == 7) {
+            v.push_back({60.0, 2, "3rd"});
+            v.push_back({270.0, 9, "10th"});
+        }
+        return v;
+    };
+
+    // Helper: check P4 D1 transit (conjunction + Vedic Graha Drishti) against a single point
+    auto scan_p4_single = [&](double target_lon, bool& hit_flag) -> string {
+        hit_flag = false;
+        if (p4 == nullptr) return "-";
+        string buf = "";
+        for (int pi = 0; pi <= 9; pi++) {
+            double p4_lon = fmod(p4->planet_lons[pi], 360.0);
+            if (p4_lon < 0.0) p4_lon += 360.0;
+            for (const auto& asp : get_hit_aspects(pi)) {
+                double cast_lon = fmod(p4_lon + asp.angle, 360.0);
+                double s_mid = signed_diff_360(cast_lon, target_lon) * p4_dir[pi];
+                if (std::abs(s_mid) <= hit_orb) {
+                    hit_flag = true;
+                    char hb[160];
+                    snprintf(hb, sizeof(hb), "%s(%s)",
+                             make_ptag(pi, *p4, p4_retro, false, asp.tag).c_str(), fmt_signed_d_m(s_mid).c_str());
+                    if (!buf.empty()) buf += ", ";
+                    buf += hb;
+                }
+            }
+        }
+        return buf.empty() ? string("-") : buf;
+    };
+
+    // Helper: check P4 D1 transit (or P1/P2/P3 if no P4) against Mean & Span midpoints
+    auto scan_mid_hits = [&](double mean_abs, double span_abs, bool eq_m_s, bool& hit_flag) -> string {
+        hit_flag = false;
+        string buf = "";
+        if (p4 != nullptr) {
+            for (int pi = 0; pi <= 9; pi++) {
+                double p4_lon = fmod(p4->planet_lons[pi], 360.0);
+                if (p4_lon < 0.0) p4_lon += 360.0;
+                for (const auto& asp : get_hit_aspects(pi)) {
+                    double cast_lon = fmod(p4_lon + asp.angle, 360.0);
+                    double s_m = signed_diff_360(cast_lon, mean_abs) * p4_dir[pi];
+                    double s_s = signed_diff_360(cast_lon, span_abs) * p4_dir[pi];
+                    if (std::abs(s_m) <= hit_orb || std::abs(s_s) <= hit_orb) {
+                        hit_flag = true;
+                        string ptag = make_ptag(pi, *p4, p4_retro, false, asp.tag);
+                        char hb[192];
+                        if (eq_m_s) snprintf(hb, sizeof(hb), "%s(M=S:%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str());
+                        else        snprintf(hb, sizeof(hb), "%s(M:%s, S:%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str(), fmt_signed_d_m(s_s).c_str());
+                        if (!buf.empty()) buf += "; ";
+                        buf += hb;
+                    }
+                }
+            }
+        } else {
+            for (int ci = 0; ci < 3; ci++) {
+                const auto& eng = *charts[ci];
+                auto eval_lon = [&](int pi, double lon, bool rtn_d1) {
+                    for (const auto& asp : get_hit_aspects(pi)) {
+                        double cast_lon = fmod(lon + asp.angle, 360.0);
+                        double s_m = signed_diff_360(cast_lon, mean_abs) * c_dir[ci][pi];
+                        double s_s = signed_diff_360(cast_lon, span_abs) * c_dir[ci][pi];
+                        if (std::abs(s_m) <= hit_orb || std::abs(s_s) <= hit_orb) {
+                            hit_flag = true;
+                            string ptag = make_ptag(pi, eng, c_retro[ci], rtn_d1, asp.tag);
+                            char hb[192];
+                            if (eq_m_s) snprintf(hb, sizeof(hb), "%s:%s(M=S:%s)", ctags[ci], ptag.c_str(), fmt_signed_d_m(s_m).c_str());
+                            else        snprintf(hb, sizeof(hb), "%s:%s(M:%s, S:%s)", ctags[ci], ptag.c_str(), fmt_signed_d_m(s_m).c_str(), fmt_signed_d_m(s_s).c_str());
+                            if (!buf.empty()) buf += "; ";
+                            buf += hb;
+                        }
+                    }
+                };
+                for (int pi = 0; pi <= 9; pi++) {
+                    eval_lon(pi, get_varga_lon(eng, pi), false);
+                    if (is_d9) {
+                        double ld1 = fmod(eng.planet_lons[pi], 360.0);
+                        if (ld1 < 0.0) ld1 += 360.0;
+                        eval_lon(pi, ld1, true);
+                    }
+                }
+            }
+        }
+        return buf.empty() ? string("-") : buf;
+    };
+
+    char p4_col_hdr[96];
+    if (p4 != nullptr) snprintf(p4_col_hdr, sizeof(p4_col_hdr), "P4 Hit (±%.1f°, -pre/+post)", hit_orb);
+    else               snprintf(p4_col_hdr, sizeof(p4_col_hdr), "P1/P2/P3 Hit (±%.1f°, -pre/+post)", hit_orb);
+
+    // =========================================================================
+    // TABLE 1: PAIRWISE TRIAD OVERLAYS (P1-P2, P1-P3, P2-P3) + 3RD-CHART & P4 HIT
+    // =========================================================================
+    struct PairOverlay {
+        int cA, cB, c3;
+        int pA, pB;
+        double dA, dB, sep, mid_pt;
+        string asp_name;
+    };
+    vector<PairOverlay> all_ov;
+
+    const int pair_defs[3][3] = {{0, 1, 2}, {0, 2, 1}, {1, 2, 0}};
+    for (int pr = 0; pr < 3; pr++) {
+        int cA = pair_defs[pr][0], cB = pair_defs[pr][1], c3 = pair_defs[pr][2];
+        const auto& eA = *charts[cA];
+        const auto& eB = *charts[cB];
+
+        for (int i = 0; i <= IDX_VTX; i++) {
+            double l1 = get_varga_lon(eA, i);
+            int r1    = get_varga_rashi(eA, i);
+            for (int j = 0; j <= IDX_VTX; j++) {
+                double l2 = get_varga_lon(eB, j);
+                int r2    = get_varga_rashi(eB, j);
+
+                // A -> B (includes 1st Conjunction)
+                for (const auto& asp : get_aspects(i)) {
+                    if (r2 != (r1 + asp.r_offset) % 12) continue;
+                    double tl2 = fmod(l1 + asp.angle, 360.0);
+                    double sep = std::abs(tl2 - l2);
+                    if (sep > 180.0) sep = 360.0 - sep;
+                    if (sep <= 30.0) {
+                        string a_name = asp.name;
+                        if (a_name == "7th Aspect") a_name = string("7th ") + ctags[cA] + "->" + ctags[cB];
+                        else if (a_name != "1st (Conjunction)") a_name = string(ctags[cA]) + " " + asp.name;
+                        double mid = get_midpoint(tl2, l2);
+                        bool dup = false;
+                        for (const auto& ex : all_ov) {
+                            if (ex.cA == cA && ex.cB == cB && ex.pA == i && ex.pB == j &&
+                                ex.asp_name == a_name && std::abs(ex.mid_pt - mid) < 0.1) dup = true;
+                        }
+                        if (!dup) all_ov.push_back({cA, cB, c3, i, j, l1, l2, sep, mid, a_name});
+                    }
+                }
+
+                // B -> A (excluding 1st Conjunction)
+                for (const auto& asp : get_aspects(j)) {
+                    if (asp.angle == 0.0) continue;
+                    if (r1 != (r2 + asp.r_offset) % 12) continue;
+                    double tl1 = fmod(l2 + asp.angle, 360.0);
+                    double sep = std::abs(tl1 - l1);
+                    if (sep > 180.0) sep = 360.0 - sep;
+                    if (sep <= 30.0) {
+                        string a_name = asp.name;
+                        if (a_name == "7th Aspect") a_name = string("7th ") + ctags[cB] + "->" + ctags[cA];
+                        else a_name = string(ctags[cB]) + " " + asp.name;
+                        double mid = get_midpoint(tl1, l1);
+                        bool dup = false;
+                        for (const auto& ex : all_ov) {
+                            if (ex.cA == cA && ex.cB == cB && ex.pA == i && ex.pB == j &&
+                                ex.asp_name == a_name && std::abs(ex.mid_pt - mid) < 0.1) dup = true;
+                        }
+                        if (!dup) all_ov.push_back({cA, cB, c3, i, j, l1, l2, sep, mid, a_name});
+                    }
+                }
+            }
+        }
+    }
+
+    sort(all_ov.begin(), all_ov.end(), [](const PairOverlay& a, const PairOverlay& b) {
+        return a.sep < b.sep;
+    });
+
+    char c3_col_hdr[96];
+    snprintf(c3_col_hdr, sizeof(c3_col_hdr), "3rd Chart Hit (±%.1f°)", hit_orb);
+
+    if (html) {
+        printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>TRIAD %s PAIRWISE OVERLAYS (P1xP2, P1xP3, P2xP3%s)</h3>",
+               te ? v_tag_te.c_str() : v_tag_en.c_str(),
+               p4 != nullptr ? " + P4 TRANSIT & ASPECT CHECK" : " + 3RD-CHART HIT CHECK");
+        if (p4 != nullptr) {
+            printf("<table class='data-table'><tr><th>Pair</th><th>Planet A</th><th>Planet B</th><th>Pos A</th><th>Pos B</th><th>Aspect Type</th><th>Sep</th><th>Target Midpoint</th><th>%s</th><th>%s</th></tr>\n",
+                   c3_col_hdr, p4_col_hdr);
+        } else {
+            printf("<table class='data-table'><tr><th>Pair</th><th>Planet A</th><th>Planet B</th><th>Pos A</th><th>Pos B</th><th>Aspect Type</th><th>Sep</th><th>Target Midpoint</th><th>%s</th></tr>\n",
+                   c3_col_hdr);
+        }
+    } else {
+        printf("\n=========================================================================================================================================================================\n");
+        printf("=== TRIAD %s PAIRWISE OVERLAYS (P1-P2, P1-P3, P2-P3 + 3RD-CHART%s%s) ===\n",
+               v_tag_en.c_str(),
+               p4 != nullptr ? " & P4 TRANSIT CHECK" : " HIT CHECK",
+               hits_only ? " [HITS ONLY]" : "");
+        printf("=========================================================================================================================================================================\n");
+        if (p4 != nullptr) {
+            printf("%-5s | %s | %s | %s | %s | %s | %s | %s | %s | %s\n",
+                   "Pair", pad_utf8("Planet A", 8).c_str(), pad_utf8("Planet B", 8).c_str(),
+                   pad_utf8(is_d9 ? "D9 Pos A" : "Pos A", 14).c_str(),
+                   pad_utf8(is_d9 ? "D9 Pos B" : "Pos B", 14).c_str(),
+                   pad_utf8("Aspect Type", 17).c_str(),
+                   pad_utf8("Separation", 11).c_str(),
+                   pad_utf8("Target Midpoint", 15).c_str(),
+                   pad_utf8(c3_col_hdr, 26).c_str(), p4_col_hdr);
+        } else {
+            printf("%-5s | %s | %s | %s | %s | %s | %s | %s | %s\n",
+                   "Pair", pad_utf8("Planet A", 8).c_str(), pad_utf8("Planet B", 8).c_str(),
+                   pad_utf8(is_d9 ? "D9 Pos A" : "Pos A", 14).c_str(),
+                   pad_utf8(is_d9 ? "D9 Pos B" : "Pos B", 14).c_str(),
+                   pad_utf8("Aspect Type", 17).c_str(),
+                   pad_utf8("Separation", 11).c_str(),
+                   pad_utf8("Target Midpoint", 15).c_str(), c3_col_hdr);
+        }
+        printf("-------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+    }
+
+    int ov_c3_hits = 0, ov_p4_hits = 0, ov_4way_locks = 0, ov_printed = 0;
+
+    for (const auto& c : all_ov) {
+        // Check 3rd natal chart hitting this pair's Target Midpoint
+        bool has_c3 = false;
+        string c3_buf = "";
+        const auto& e3 = *charts[c.c3];
+        auto check_c3_lon = [&](int pi, double lon, bool rtn_d1) {
+            for (const auto& asp : get_hit_aspects(pi)) {
+                double cast_lon = fmod(lon + asp.angle, 360.0);
+                double s_v = signed_diff_360(cast_lon, c.mid_pt) * c_dir[c.c3][pi];
+                if (std::abs(s_v) <= hit_orb) {
+                    has_c3 = true;
+                    char hb[160];
+                    snprintf(hb, sizeof(hb), "%s:%s(%s)",
+                             ctags[c.c3], make_ptag(pi, e3, c_retro[c.c3], rtn_d1, asp.tag).c_str(), fmt_signed_d_m(s_v).c_str());
+                    if (!c3_buf.empty()) c3_buf += ", ";
+                    c3_buf += hb;
+                }
+            }
+        };
+        for (int pi = 0; pi <= 9; pi++) {
+            check_c3_lon(pi, get_varga_lon(e3, pi), false);
+            if (is_d9) {
+                double ld1 = fmod(e3.planet_lons[pi], 360.0);
+                if (ld1 < 0.0) ld1 += 360.0;
+                check_c3_lon(pi, ld1, true);
+            }
+        }
+        string c3_str = c3_buf.empty() ? string("-") : c3_buf;
+
+        bool has_p4 = false;
+        string p4_str = (p4 != nullptr) ? scan_p4_single(c.mid_pt, has_p4) : "-";
+
+        if (has_c3) ov_c3_hits++;
+        if (has_p4) ov_p4_hits++;
+        if (has_c3 && has_p4) ov_4way_locks++;
+
+        if (hits_only) {
+            if (p4 != nullptr && !has_p4) continue;
+            if (p4 == nullptr && !has_c3) continue;
+        }
+        ov_printed++;
+
+        string pair_lbl = string(ctags[c.cA]) + "-" + ctags[c.cB];
+        string nA = get_p_name(c.pA, *charts[c.cA]);
+        string nB = get_p_name(c.pB, *charts[c.cB]);
+
+        if (html) {
+            const char* c3_col = has_c3 ? "#2ecc71" : "#777";
+            const char* p4_col = (has_c3 && has_p4) ? "#ff6b6b" : (has_p4 ? "#f1c40f" : "#777");
+            if (p4 != nullptr) {
+                printf("<tr><td><b>%s</b></td><td><b>%s</b></td><td><b>%s</b></td><td>%s</td><td>%s</td><td><b style='color:var(--accent);'>%s</b></td><td>%s</td><td><b style='color:#f1c40f;'>%s</b></td><td><b style='color:%s;'>%s</b></td><td><b style='color:%s;'>%s</b></td></tr>\n",
+                       pair_lbl.c_str(), nA.c_str(), nB.c_str(), format_deg(c.dA).c_str(), format_deg(c.dB).c_str(),
+                       c.asp_name.c_str(), format_orb(c.sep).c_str(), format_deg(c.mid_pt).c_str(),
+                       c3_col, c3_str.c_str(), p4_col, p4_str.c_str());
+            } else {
+                printf("<tr><td><b>%s</b></td><td><b>%s</b></td><td><b>%s</b></td><td>%s</td><td>%s</td><td><b style='color:var(--accent);'>%s</b></td><td>%s</td><td><b style='color:#f1c40f;'>%s</b></td><td><b style='color:%s;'>%s</b></td></tr>\n",
+                       pair_lbl.c_str(), nA.c_str(), nB.c_str(), format_deg(c.dA).c_str(), format_deg(c.dB).c_str(),
+                       c.asp_name.c_str(), format_orb(c.sep).c_str(), format_deg(c.mid_pt).c_str(),
+                       c3_col, c3_str.c_str());
+            }
+        } else {
+            const char* c3_on  = has_c3 ? "\033[1;36m" : "\033[0;90m";
+            const char* p4_on  = (has_c3 && has_p4) ? "\033[1;32m" : (has_p4 ? "\033[1;33m" : "\033[0;90m");
+            const char* c_off  = "\033[0m";
+            if (p4 != nullptr) {
+                printf("%-5s | %s | %s | %s | %s | %s | %s | %s | %s%s%s | %s%s%s\n",
+                       pair_lbl.c_str(), pad_utf8(nA, 8).c_str(), pad_utf8(nB, 8).c_str(),
+                       pad_utf8(format_deg(c.dA), 14).c_str(), pad_utf8(format_deg(c.dB), 14).c_str(),
+                       pad_utf8(c.asp_name, 17).c_str(), pad_utf8(format_orb(c.sep), 11).c_str(),
+                       pad_utf8(format_deg(c.mid_pt), 15).c_str(),
+                       c3_on, pad_utf8(c3_str, 26).c_str(), c_off,
+                       p4_on, p4_str.c_str(), c_off);
+            } else {
+                printf("%-5s | %s | %s | %s | %s | %s | %s | %s | %s%s%s\n",
+                       pair_lbl.c_str(), pad_utf8(nA, 8).c_str(), pad_utf8(nB, 8).c_str(),
+                       pad_utf8(format_deg(c.dA), 14).c_str(), pad_utf8(format_deg(c.dB), 14).c_str(),
+                       pad_utf8(c.asp_name, 17).c_str(), pad_utf8(format_orb(c.sep), 11).c_str(),
+                       pad_utf8(format_deg(c.mid_pt), 15).c_str(),
+                       c3_on, c3_str.c_str(), c_off);
+            }
+        }
+    }
+
+    if (ov_printed == 0) {
+        if (html) printf("<tr><td colspan='%d' style='text-align:center; color:#888;'>No matching pairwise overlays found.</td></tr>\n", p4 != nullptr ? 10 : 9);
+        else      printf("No matching pairwise overlays found.\n");
+    }
+    if (html) {
+        printf("</table>\n<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>Triad Pairwise Summary (±%.1f°):</b> %zu total overlays | 3rd-Chart Hits: %d%s</p>\n",
+               hit_orb, all_ov.size(), ov_c3_hits,
+               (p4 != nullptr ? (" | P4 Hits: " + to_string(ov_p4_hits) + " | 4-Way Locks (3rd Chart + P4): " + to_string(ov_4way_locks)).c_str() : ""));
+    } else {
+        printf("-------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+        if (p4 != nullptr) {
+            printf("Triad Pairwise Summary (±%.1f°): %zu overlays | 3rd-Chart Hits: %d | P4 Hits: %d | 4-Way Locks (3rd Chart + P4, green): %d\n",
+                   hit_orb, all_ov.size(), ov_c3_hits, ov_p4_hits, ov_4way_locks);
+        } else {
+            printf("Triad Pairwise Summary (±%.1f°): %zu overlays | 3rd-Chart Hits: %d\n",
+                   hit_orb, all_ov.size(), ov_c3_hits);
+        }
+    }
+
+    // =========================================================================
+    // TABLE 2: 3-CHART TRIPLE-LOCK MIDPOINTS (P1 + P2 + P3 CONVERGENCE <= 5° SPREAD)
+    // =========================================================================
+    struct ChartInf {
+        int p_idx;
+        string name;
+        string asp_tag;
+        double in_rashi;
+    };
+    vector<ChartInf> df_per_chart[3][12];
+    for (int ci = 0; ci < 3; ci++) {
+        const auto& eng = *charts[ci];
+        for (int idx = 0; idx <= 9; idx++) {
+            double lon = get_varga_lon(eng, idx);
+            int r0     = get_varga_rashi(eng, idx);
+            if (r0 < 0 || r0 >= 12) continue;
+            double in_r = lon - (r0 * 30.0);
+            if (in_r < 0.0 || in_r >= 30.0) in_r = fmod(lon + 360.0, 30.0);
+            for (const auto& asp : get_hit_aspects(idx)) {
+                int dest_r = (r0 + asp.r_offset) % 12;
+                df_per_chart[ci][dest_r].push_back({idx, get_p_name(idx, eng), asp.tag, in_r});
+            }
+        }
+    }
+
+    struct TriadTriplet {
+        int r;
+        ChartInf e1, e2, e3;
+        double mean_abs, span_abs, spread;
+    };
+    vector<TriadTriplet> triplets;
+    const double TRIPLET_MAX_SPREAD = 5.0;
+
+    for (int r = 0; r < 12; r++) {
+        for (const auto& a : df_per_chart[0][r]) {
+            for (const auto& b : df_per_chart[1][r]) {
+                for (const auto& c : df_per_chart[2][r]) {
+                    // Skip pure 180° ghost mirrors where all three entries are 7th aspects
+                    if (a.asp_tag == "7th" && b.asp_tag == "7th" && c.asp_tag == "7th") continue;
+                    double mn = std::min({a.in_rashi, b.in_rashi, c.in_rashi});
+                    double mx = std::max({a.in_rashi, b.in_rashi, c.in_rashi});
+                    double spr = mx - mn;
+                    if (spr <= TRIPLET_MAX_SPREAD) {
+                        double mean_abs = r * 30.0 + (a.in_rashi + b.in_rashi + c.in_rashi) / 3.0;
+                        double span_abs = r * 30.0 + (mn + mx) / 2.0;
+                        triplets.push_back({r, a, b, c, mean_abs, span_abs, spr});
+                    }
+                }
+            }
+        }
+    }
+
+    sort(triplets.begin(), triplets.end(), [](const TriadTriplet& x, const TriadTriplet& y) {
+        return (std::abs(x.spread - y.spread) > 1e-6) ? (x.spread < y.spread) : (x.r < y.r);
+    });
+
+    auto fmt_inf_short = [](const ChartInf& inf) {
+        int d = static_cast<int>(inf.in_rashi);
+        int m = static_cast<int>(round((inf.in_rashi - d) * 60.0));
+        if (m >= 60) { m -= 60; d += 1; }
+        char buf[96];
+        if (inf.asp_tag.empty()) snprintf(buf, sizeof(buf), "%s(%02d°%02d')", inf.name.c_str(), d, m);
+        else                     snprintf(buf, sizeof(buf), "%s[%s](%02d°%02d')", inf.name.c_str(), inf.asp_tag.c_str(), d, m);
+        return string(buf);
+    };
+
+    if (html) {
+        printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>TRIAD %s 3-CHART TRIPLE-LOCK MIDPOINTS (P1 + P2 + P3 SPREAD &le; %.0f&deg;)</h3>",
+               v_tag_en.c_str(), TRIPLET_MAX_SPREAD);
+        printf("<table class='data-table'><tr><th>Rashi</th><th>P1 Influence</th><th>P2 Influence</th><th>P3 Influence</th><th>Spread</th><th>3-Way Mean</th><th>Span Center</th><th>%s</th></tr>\n",
+               p4_col_hdr);
+    } else {
+        printf("\n=========================================================================================================================================================================\n");
+        printf("=== TRIAD %s 3-CHART TRIPLE-LOCK MIDPOINTS (P1 + P2 + P3 CONVERGENCE <= %.0f° SPREAD + %s%s) ===\n",
+               v_tag_en.c_str(), TRIPLET_MAX_SPREAD,
+               p4 != nullptr ? "P4 TRANSIT & ASPECT CHECK" : "TRIAD HIT CHECK",
+               hits_only ? " [HITS ONLY]" : "");
+        printf("=========================================================================================================================================================================\n");
+        printf("%s | %s | %s | %s | %s | %s | %s | %s\n",
+               pad_utf8(te ? "రాశి" : "Rashi", 10).c_str(),
+               pad_utf8("P1 Influence", 18).c_str(),
+               pad_utf8("P2 Influence", 18).c_str(),
+               pad_utf8("P3 Influence", 18).c_str(),
+               pad_utf8("Spread", 7).c_str(),
+               pad_utf8("3-Way Mean", 14).c_str(),
+               pad_utf8("Span Center", 14).c_str(),
+               p4_col_hdr);
+        printf("-------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+    }
+
+    int trip_hits = 0, trip_printed = 0;
+    for (const auto& t : triplets) {
+        bool has_h = false;
+        string hit_str = scan_mid_hits(t.mean_abs, t.span_abs, false, has_h);
+        if (has_h) trip_hits++;
+        if (hits_only && !has_h) continue;
+        trip_printed++;
+
+        const char* r_label = te ? r_names_te[t.r] : r_names_en[t.r];
+        if (html) {
+            const char* hcol = has_h ? "#f1c40f" : "#777";
+            printf("<tr><td><b>%s</b></td><td>%s</td><td>%s</td><td>%s</td><td><b style='color:#2ecc71;'>%s</b></td><td><b style='color:#f1c40f;'>%s</b></td><td>%s</td><td><b style='color:%s;'>%s</b></td></tr>\n",
+                   r_label, fmt_inf_short(t.e1).c_str(), fmt_inf_short(t.e2).c_str(), fmt_inf_short(t.e3).c_str(),
+                   format_orb_short(t.spread).c_str(), format_deg(t.mean_abs).c_str(), format_deg(t.span_abs).c_str(),
+                   hcol, hit_str.c_str());
+        } else {
+            const char* h_on  = has_h ? "\033[1;33m" : "\033[0;90m";
+            const char* c_off = "\033[0m";
+            printf("%s | %s | %s | %s | \033[1;32m%s\033[0m | %s | %s | %s%s%s\n",
+                   pad_utf8(r_label, 10).c_str(),
+                   pad_utf8(fmt_inf_short(t.e1), 18).c_str(),
+                   pad_utf8(fmt_inf_short(t.e2), 18).c_str(),
+                   pad_utf8(fmt_inf_short(t.e3), 18).c_str(),
+                   pad_utf8(format_orb_short(t.spread), 7).c_str(),
+                   pad_utf8(format_deg(t.mean_abs), 14).c_str(),
+                   pad_utf8(format_deg(t.span_abs), 14).c_str(),
+                   h_on, hit_str.c_str(), c_off);
+        }
+    }
+
+    if (trip_printed == 0) {
+        if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>No 3-chart triple-lock convergences found within %.0f° spread.</td></tr>\n", TRIPLET_MAX_SPREAD);
+        else      printf("No 3-chart triple-lock convergences found within %.0f° spread.\n", TRIPLET_MAX_SPREAD);
+    }
+    if (html) {
+        printf("</table>\n<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>Triple-Lock Summary:</b> %zu P1+P2+P3 convergences (&le; %.0f&deg;) | %s Hits: %d</p>\n",
+               triplets.size(), TRIPLET_MAX_SPREAD, (p4 != nullptr ? "P4" : "Triad"), trip_hits);
+    } else {
+        printf("-------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+        printf("Triple-Lock Summary: %zu P1+P2+P3 convergences (<= %.0f° spread) | %s Hits (±%.1f°): %d\n",
+               triplets.size(), TRIPLET_MAX_SPREAD, (p4 != nullptr ? "P4" : "Triad"), hit_orb, trip_hits);
+    }
+
+    // =========================================================================
+    // TABLE 3 & TABLE 4 (OPT-IN): COMBINED 3-CHART RASHI & DRISHTI FIELD MIDPOINTS
+    // =========================================================================
+    auto print_triad_rashi_midpoints = [&](bool drishti_field) {
+        struct TriadRP {
+            int c_idx;
+            string owner;
+            string name;
+            string asp_tag;
+            double in_rashi;
+        };
+        vector<TriadRP> buckets[12];
+
+        for (int ci = 0; ci < 3; ci++) {
+            const auto& eng = *charts[ci];
+            for (int idx = 0; idx <= 9; idx++) {
+                double lon = get_varga_lon(eng, idx);
+                int r0     = get_varga_rashi(eng, idx);
+                if (r0 < 0 || r0 >= 12) continue;
+                double in_r = lon - (r0 * 30.0);
+                if (in_r < 0.0 || in_r >= 30.0) in_r = fmod(lon + 360.0, 30.0);
+
+                if (!drishti_field) {
+                    buckets[r0].push_back({ci, ctags[ci], get_p_name(idx, eng), "", in_r});
+                } else {
+                    for (const auto& asp : get_hit_aspects(idx)) {
+                        int dest_r = (r0 + asp.r_offset) % 12;
+                        buckets[dest_r].push_back({ci, ctags[ci], get_p_name(idx, eng), asp.tag, in_r});
+                    }
+                }
+            }
+        }
+
+        const char* title_en = drishti_field
+            ? "DRISHTI FIELD MULTI-PLANET MIDPOINTS (ALL P1, P2 & P3 RESIDENTS + VEDIC ASPECTS"
+            : "MULTI-PLANET MIDPOINTS (ALL P1, P2 & P3 PLANETS PER RASHI";
+        const char* list_hdr = drishti_field
+            ? "Influences in Rashi (Residents + Incoming Vedic Aspects)"
+            : "Planets in Rashi (Sorted by Degree)";
+
+        if (html) {
+            printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>TRIAD %s %s)</h3>",
+                   v_tag_en.c_str(), title_en);
+            printf("<table class='data-table'><tr><th>Rashi</th><th>Cnt</th><th>Charts</th><th>Mean Midpoint</th><th>Span Center</th><th>Spread</th><th>%s</th><th>%s</th></tr>\n",
+                   p4_col_hdr, list_hdr);
+        } else {
+            printf("\n=========================================================================================================================================================================\n");
+            printf("=== TRIAD %s %s + %s%s) ===\n",
+                   v_tag_en.c_str(), title_en,
+                   p4 != nullptr ? "P4 TRANSIT & ASPECT CHECK" : "P1/P2/P3 HIT & ASPECT CHECK",
+                   hits_only ? " [HITS ONLY]" : "");
+            printf("=========================================================================================================================================================================\n");
+            printf("%s | %-3s | %-8s | %s | %s | %s | %s | %s\n",
+                   pad_utf8(te ? "రాశి" : "Rashi", 10).c_str(),
+                   te ? "సం." : "Cnt", "Charts",
+                   pad_utf8(te ? "సగటు మధ్యం" : "Mean Midpoint", 14).c_str(),
+                   pad_utf8(te ? "పరిధి కేంద్రం" : "Span Center", 14).c_str(),
+                   pad_utf8(te ? "విస్తృతి" : "Spread", 8).c_str(),
+                   pad_utf8(p4_col_hdr, 38).c_str(), list_hdr);
+            printf("-------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+        }
+
+        int printed_rows = 0, full_3chart_rashis = 0, hit_rashis = 0;
+
+        for (int r = 0; r < 12; r++) {
+            auto& bucket = buckets[r];
+            if (bucket.size() < 2) continue;
+
+            sort(bucket.begin(), bucket.end(), [](const TriadRP& a, const TriadRP& b) {
+                return a.in_rashi < b.in_rashi;
+            });
+
+            int cmask = 0;
+            double sum_deg = 0.0;
+            for (const auto& e : bucket) {
+                sum_deg += e.in_rashi;
+                cmask |= (1 << e.c_idx);
+            }
+            if (cmask == 7) full_3chart_rashis++;
+
+            double mean_in = sum_deg / static_cast<double>(bucket.size());
+            double min_d   = bucket.front().in_rashi;
+            double max_d   = bucket.back().in_rashi;
+            double span_in = (min_d + max_d) / 2.0;
+            double spread  = max_d - min_d;
+
+            double mean_abs = r * 30.0 + mean_in;
+            double span_abs = r * 30.0 + span_in;
+
+            bool has_h = false;
+            string hit_str = scan_mid_hits(mean_abs, span_abs, (bucket.size() == 2), has_h);
+            if (has_h) hit_rashis++;
+            if (hits_only && !has_h) continue;
+            printed_rows++;
+
+            string plist = "";
+            for (size_t k = 0; k < bucket.size(); k++) {
+                int pd = static_cast<int>(bucket[k].in_rashi);
+                int pm = static_cast<int>(round((bucket[k].in_rashi - pd) * 60.0));
+                if (pm >= 60) { pm -= 60; pd += 1; }
+                char pb[160];
+                if (bucket[k].asp_tag.empty()) {
+                    snprintf(pb, sizeof(pb), "%s:%s(%02d°%02d')", bucket[k].owner.c_str(), bucket[k].name.c_str(), pd, pm);
+                } else {
+                    snprintf(pb, sizeof(pb), "%s:%s[%s](%02d°%02d')", bucket[k].owner.c_str(), bucket[k].name.c_str(), bucket[k].asp_tag.c_str(), pd, pm);
+                }
+                plist += pb;
+                if (k + 1 < bucket.size()) plist += ", ";
+            }
+
+            string ch_str = fmt_chart_mask(cmask);
+            bool is_all3 = (cmask == 7);
+            bool is_tight_df = (drishti_field && spread <= 12.0);
+            string spread_disp = format_orb_short(spread) + (is_tight_df ? "*" : "");
+            const char* r_label = te ? r_names_te[r] : r_names_en[r];
+
+            if (html) {
+                const char* hit_col = has_h ? "#f1c40f" : "#777";
+                const char* ch_col  = is_all3 ? "#2ecc71" : "#aaa";
+                const char* spr_col = is_tight_df ? "#2ecc71" : "inherit";
+                printf("<tr><td><b>%s</b></td><td>%zu</td><td><b style='color:%s;'>%s</b></td><td><b style='color:#f1c40f;'>%s</b></td><td>%s</td><td><b style='color:%s;'>%s</b></td><td><b style='color:%s;'>%s</b></td><td>%s</td></tr>\n",
+                       r_label, bucket.size(), ch_col, ch_str.c_str(), format_deg(mean_abs).c_str(),
+                       format_deg(span_abs).c_str(), spr_col, spread_disp.c_str(), hit_col, hit_str.c_str(), plist.c_str());
+            } else {
+                const char* col_on  = has_h ? "\033[1;33m" : "\033[0;90m";
+                const char* ch_on   = is_all3 ? "\033[1;36m" : "";
+                const char* spr_on  = is_tight_df ? "\033[1;32m" : "";
+                const char* col_off = "\033[0m";
+                printf("%s | %-3zu | %s%-8s%s | %s | %s | %s%s%s | %s%s%s | %s\n",
+                       pad_utf8(r_label, 10).c_str(), bucket.size(),
+                       ch_on, ch_str.c_str(), (is_all3 ? col_off : ""),
+                       pad_utf8(format_deg(mean_abs), 14).c_str(),
+                       pad_utf8(format_deg(span_abs), 14).c_str(),
+                       spr_on, pad_utf8(spread_disp, 8).c_str(), (is_tight_df ? col_off : ""),
+                       col_on, pad_utf8(hit_str, 38).c_str(), col_off, plist.c_str());
+            }
+        }
+
+        if (printed_rows == 0) {
+            if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>No matching Rashi midpoints found.</td></tr>\n");
+            else      printf("No matching Rashi midpoints found.\n");
+        }
+        if (html) {
+            printf("</table>\n");
+            if (drishti_field) {
+                printf("<p style='color:#2ecc71; font-size:12px; margin-top:4px;'><b>Legend:</b> * = Tight Drishti Field (Spread &le; 12.0&deg;); P1+P2+P3 = All 3 charts converge; Same-chart Rahu/Ketu 7th deduplicated.</p>\n");
+            }
+        } else {
+            printf("-------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            printf("Summary: %d Rashi(s) with full P1+P2+P3 convergence | %s Hits (±%.1f°): %d\n",
+                   full_3chart_rashis, (p4 != nullptr ? "P4" : "Triad"), hit_orb, hit_rashis);
+            if (drishti_field) {
+                printf("Legend : * = Tight Drishti Field (Spread <= 12.0° — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.\n");
+            }
+        }
+    };
+
+    print_triad_rashi_midpoints(false);
+    if (show_drishti_field) {
+        print_triad_rashi_midpoints(true);
+    }
+}
+
 struct MixedDegTarget {
     string planet_str;
     string target_str;
@@ -13994,15 +14811,19 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
                                  int s_year, int e_year, int s_month,
                                  bool is_lifespan, bool include_aspects,
                                  bool include_mutual, double orb_limit,
-                                 int varga_mode = 0, int s_day = 0) {
+                                 int varga_mode = 0, int s_day = 0,
+                                 int excl_mask = 0, string sort_type = "time",
+                                 int s_hour = -1, int s_min = 0, int s_sec = 0) {
     bool html = eng.html_mode;
     bool transit_d9 = (varga_mode == 1);
     bool natal_d9   = (varga_mode == 1 || varga_mode == 2);
     const double v_mult = transit_d9 ? 9.0 : 1.0;
+    const bool has_exact_time = (s_hour >= 0 && s_month > 0 && s_day > 0 && e_year == 0);
 
+    bool rashi_orb_mode     = (orb_limit < -1.5); // Explicit orb=rashi / orb=sign / orb=whole
     bool exact_instant_mode = (orb_limit == 0.0);
-    double dms_orb = (orb_limit < 0.0) ? 2.0 : orb_limit;
-    bool strict_natal_orb = (orb_limit > 0.0);
+    double dms_orb          = (orb_limit < 0.0) ? 2.0 : orb_limit;
+    bool strict_natal_orb   = (orb_limit > 0.0);
 
     struct SubTarget {
         bool is_dms;        // Exact Sign + D M S
@@ -14014,7 +14835,7 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
     };
 
     struct ResolvedTarget {
-        int p_idx;          // 1..9 (Transit planet)
+        int p_idx;          // 0..9 (Transit Lagna/Graha), or -2 for ALL wildcard
         bool has_dms;
         bool has_natal;
         vector<SubTarget> options; // OR condition: ANY option matching satisfies this planet
@@ -14092,14 +14913,35 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
         return string(buf);
     };
 
-    // Resolve all targets (splitting comma-separated OR lists)
-    vector<ResolvedTarget> targets;
-    for (const auto& rt : raw_targets) {
-        int p_idx = eng.get_planet_idx(rt.planet_str);
-        if (p_idx < 1 || p_idx > 9) {
-            printf("Error: '%s' is not a valid transiting Graha (Surya..Ketu).\n", rt.planet_str.c_str());
+    // Build exclusion display string and active planet list for any "all" wildcard
+    // When an exact time is provided, include Transit Lagna (0) in the "all" pool too
+    vector<int> all_pool;
+    string excl_str = "";
+    int p_pool_start = has_exact_time ? 0 : 1;
+    for (int pi = 0; pi <= 9; pi++) {
+        if (excl_mask & (1 << pi)) {
+            if (!excl_str.empty()) excl_str += ",";
+            excl_str += get_p_name_local(pi);
+        } else if (pi >= p_pool_start) {
+            all_pool.push_back(pi);
+        }
+    }
+
+    // Resolve all targets (splitting comma-separated OR lists; allowing "all" wildcard)
+    vector<ResolvedTarget> base_targets;
+    vector<size_t> all_slots;
+
+    for (size_t ti = 0; ti < raw_targets.size(); ti++) {
+        const auto& rt = raw_targets[ti];
+        bool is_all_src = (strcasecmp(rt.planet_str.c_str(), "all") == 0);
+        int p_idx = is_all_src ? -2 : eng.get_planet_idx(rt.planet_str);
+        int min_valid_p = has_exact_time ? 0 : 1;
+        if (!is_all_src && (p_idx < min_valid_p || p_idx > 9)) {
+            if (p_idx == 0) printf("Error: Transit 'Lagna' requires an exact date & time (Y M D H M S).\n");
+            else            printf("Error: '%s' is not a valid transiting Graha (Surya..Ketu or 'all').\n", rt.planet_str.c_str());
             return;
         }
+        if (is_all_src) all_slots.push_back(ti);
 
         ResolvedTarget res{};
         res.p_idx = p_idx;
@@ -14174,20 +15016,63 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
             res.options.push_back(st);
         }
 
+        string src_label = is_all_src
+            ? (excl_str.empty() ? (has_exact_time ? "ALL(incl:Lagna)" : "ALL") : ("ALL(excl:" + excl_str + ")"))
+            : get_p_name_local(p_idx);
+
         if (parts.size() > 1) {
-            res.label = get_p_name_local(p_idx) + " -> [" + opt_labels + "]";
+            res.label = src_label + " -> [" + opt_labels + "]";
         } else if (res.has_dms || res.has_natal) {
-            res.label = get_p_name_local(p_idx) + " -> " + opt_labels;
+            res.label = src_label + " -> " + opt_labels;
         } else {
-            res.label = get_p_name_local(p_idx) + " -> " + opt_labels + (transit_d9 ? " (D9 Rashi)" : " (Rashi)");
+            res.label = src_label + " -> " + opt_labels + (transit_d9 ? " (D9 Rashi)" : " (Rashi)");
         }
-        targets.push_back(res);
+        base_targets.push_back(res);
+    }
+
+    if (!all_slots.empty() && all_pool.empty()) {
+        printf("Error: All transiting planets were excluded.\n");
+        return;
+    }
+    if (all_slots.size() > 2) {
+        printf("Error: At most 2 'all' wildcard sources are supported in a single overlap command.\n");
+        return;
+    }
+
+    // Expand wildcard slots into concrete target combinations
+    vector<vector<ResolvedTarget>> target_combos;
+    if (all_slots.empty()) {
+        target_combos.push_back(base_targets);
+    } else if (all_slots.size() == 1) {
+        for (int pi : all_pool) {
+            auto c = base_targets;
+            c[all_slots[0]].p_idx = pi;
+            target_combos.push_back(c);
+        }
+    } else {
+        for (int p1 : all_pool) {
+            for (int p2 : all_pool) {
+                if (p1 == p2) continue;
+                auto c = base_targets;
+                c[all_slots[0]].p_idx = p1;
+                c[all_slots[1]].p_idx = p2;
+                target_combos.push_back(c);
+            }
+        }
     }
 
     // Time boundaries
-    double start_jd, end_jd;
+    double start_jd = 0.0, end_jd = 0.0, exact_jd = 0.0;
     string scope_str;
-    if (e_year > 0) {
+    if (has_exact_time) {
+        double dec_h = s_hour + (s_min / 60.0) + (s_sec / 3600.0);
+        exact_jd = swe_julday(s_year, s_month, s_day, dec_h - eng.location.tz_offset, SE_GREG_CAL);
+        start_jd = exact_jd;
+        end_jd   = exact_jd;
+        char sbuf[96];
+        snprintf(sbuf, sizeof(sbuf), "Exact Moment: %02d/%02d/%04d %02d:%02d:%02d", s_day, s_month, s_year, s_hour, s_min, s_sec);
+        scope_str = string(sbuf);
+    } else if (e_year > 0) {
         start_jd = swe_julday(s_year, 1, 1, 0.0 - eng.location.tz_offset, SE_GREG_CAL);
         end_jd   = swe_julday(e_year + 1, 1, 1, 0.0 - eng.location.tz_offset, SE_GREG_CAL);
         scope_str = is_lifespan
@@ -14225,6 +15110,18 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
     };
 
     auto get_t_state = [&](int p_idx, double jd, double& lon, double& vel) {
+        if (p_idx == 0) {
+            double cusps[13], ascmc[10];
+            swe_houses_ex(jd, eng.iflag, eng.location.lat, eng.location.lon, 'P', cusps, ascmc);
+            lon = fmod(ascmc[0], 360.0);
+            if (lon < 0.0) lon += 360.0;
+            if (transit_d9) {
+                lon = fmod(lon * 9.0, 360.0);
+                if (lon < 0.0) lon += 360.0;
+            }
+            vel = 360.0 * v_mult;
+            return;
+        }
         double xx[6]; char serr[256];
         int se_map[9] = {SE_SUN, SE_MOON, SE_MARS, SE_MERCURY, SE_JUPITER, SE_VENUS, SE_SATURN, eng.node_calc_type, eng.node_calc_type};
         swe_calc_ut(jd, se_map[p_idx - 1], eng.iflag | SEFLG_SPEED, xx, serr);
@@ -14241,37 +15138,42 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
         bool matched;
         double lon;
         double vel;
-        double signed_sep; // Tightest separation across matched DMS/Natal options
-        string asp_tag;    // Display tag (e.g., "7th", "5th->Kan,9th->Mak", "Mit")
+        double signed_sep;
+        string asp_tag;    // Discrete signature for window boundaries (no degrees)
+        string detail_tag; // Formatted tag with per-target signed DMS separation
     };
 
     auto eval_one = [&](const ResolvedTarget& t, double jd, double active_dms_orb) -> TargetEval {
-        TargetEval out{false, 0.0, 0.0, 999.0, ""};
+        TargetEval out{false, 0.0, 0.0, 999.0, "", ""};
         get_t_state(t.p_idx, jd, out.lon, out.vel);
         int tr = static_cast<int>(out.lon / 30.0) % 12;
         int mdir = (out.vel < 0.0) ? -1 : 1;
         bool multi_opt = (t.options.size() > 1);
 
-        vector<string> tags;
-        auto add_tag = [&](const string& tg) {
-            if (tg.empty()) return;
-            for (const auto& ex : tags) if (ex == tg) return;
-            tags.push_back(tg);
+        vector<pair<string, string>> tag_pairs; // (discrete_key, display_text)
+        auto add_tag = [&](const string& key, const string& disp) {
+            if (key.empty() && disp.empty()) return;
+            for (const auto& ex : tag_pairs) if (ex.first == key) return;
+            tag_pairs.push_back({key, disp});
         };
 
         for (const auto& opt : t.options) {
-            // Forward: Transit -> Target
             for (const auto& asp : get_asps(t.p_idx, include_aspects)) {
                 if (opt.is_dms) {
+                    if (rashi_orb_mode && ((tr + asp.r_offset) % 12 != opt.target_rashi)) continue;
                     double cast_lon = fmod(out.lon + asp.angle, 360.0);
                     double s_sep = signed_diff_360(cast_lon, opt.target_lon) * mdir;
-                    if (std::abs(s_sep) <= active_dms_orb) {
+                    if (rashi_orb_mode || std::abs(s_sep) <= active_dms_orb) {
                         if (!out.matched || std::abs(s_sep) < std::abs(out.signed_sep)) {
                             out.signed_sep = s_sep;
                         }
                         out.matched = true;
-                        if (multi_opt) add_tag(asp.tag[0] ? (string(asp.tag) + "->" + opt.short_tag) : opt.short_tag);
-                        else           add_tag(asp.tag);
+                        if (multi_opt) {
+                            string base = asp.tag[0] ? (string(asp.tag) + "->" + opt.short_tag) : opt.short_tag;
+                            add_tag(base, base + "(" + fmt_signed_dm(s_sep) + ")");
+                        } else {
+                            add_tag(asp.tag, asp.tag);
+                        }
                     }
                 } else {
                     if ((tr + asp.r_offset) % 12 != opt.target_rashi) continue;
@@ -14282,13 +15184,17 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
                             out.signed_sep = s_sep;
                         }
                         out.matched = true;
-                        if (multi_opt) add_tag(asp.tag[0] ? (string(asp.tag) + "->" + opt.short_tag) : opt.short_tag);
-                        else           add_tag(asp.tag);
+                        if (multi_opt) {
+                            string base = asp.tag[0] ? (string(asp.tag) + "->" + opt.short_tag) : opt.short_tag;
+                            string disp = opt.is_natal ? (base + "(" + fmt_signed_dm(s_sep) + ")") : base;
+                            add_tag(base, disp);
+                        } else {
+                            add_tag(asp.tag, asp.tag);
+                        }
                     }
                 }
             }
 
-            // Reverse: Natal -> Transit (if mutual enabled on a Natal option)
             if (opt.is_natal && include_mutual && opt.natal_idx >= 1 && opt.natal_idx <= 9) {
                 for (const auto& asp : get_asps(opt.natal_idx, true)) {
                     if (asp.r_offset == 0 || asp.r_offset == 6) continue;
@@ -14300,79 +15206,166 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
                             out.signed_sep = s_sep;
                         }
                         out.matched = true;
-                        if (multi_opt) add_tag(string("N-") + asp.tag + "->" + opt.short_tag);
-                        else           add_tag(string("N-") + asp.tag);
+                        if (multi_opt) {
+                            string base = string("N-") + asp.tag + "->" + opt.short_tag;
+                            add_tag(base, base + "(" + fmt_signed_dm(s_sep) + ")");
+                        } else {
+                            string base = string("N-") + asp.tag;
+                            add_tag(base, base);
+                        }
                     }
                 }
             }
         }
 
-        for (size_t k = 0; k < tags.size(); k++) {
-            out.asp_tag += tags[k];
-            if (k + 1 < tags.size()) out.asp_tag += ",";
+        bool use_spaced_sep = (multi_opt && (t.has_dms || t.has_natal));
+        for (size_t k = 0; k < tag_pairs.size(); k++) {
+            out.asp_tag    += tag_pairs[k].first;
+            out.detail_tag += tag_pairs[k].second;
+            if (k + 1 < tag_pairs.size()) {
+                out.asp_tag    += ",";
+                out.detail_tag += use_spaced_sep ? ", " : ",";
+            }
         }
         return out;
     };
 
-    // State signature: empty if any target fails; otherwise identifies the active sign/OR-match combination
-    auto eval_sig = [&](double jd, double active_dms_orb) -> string {
-        string sig = "";
-        for (const auto& t : targets) {
-            TargetEval ev = eval_one(t, jd, active_dms_orb);
-            if (!ev.matched) return "";
-            sig += ev.asp_tag;
-            sig += "|";
-        }
-        return sig;
-    };
-
-    // Max daily speeds (deg/day) scaled by v_mult (9x in D9): index 1..9
-    const double base_max_spd[10] = {0.0, 1.05, 15.5, 0.85, 2.25, 0.26, 1.30, 0.15, 0.12, 0.12};
+    const double base_max_spd[10] = {380.0, 1.05, 15.5, 0.85, 2.25, 0.26, 1.30, 0.15, 0.12, 0.12};
     double max_spd[10];
     for (int i = 0; i < 10; i++) max_spd[i] = base_max_spd[i] * v_mult;
 
     int orb_target_count = 0;
     bool has_exact_capable = false;
-    for (const auto& t : targets) {
-        if (t.has_dms || (t.has_natal && strict_natal_orb)) orb_target_count++;
+    for (const auto& t : base_targets) {
+        if ((!rashi_orb_mode && t.has_dms) || (t.has_natal && strict_natal_orb)) orb_target_count++;
         if (t.has_dms || t.has_natal) has_exact_capable = true;
-    }
-
-    // Pick tightest & slowest target (weighted by option count) as anchor
-    int anchor_idx = 0;
-    double best_score = 1e9;
-    for (size_t k = 0; k < targets.size(); k++) {
-        bool is_tight = targets[k].has_dms || (targets[k].has_natal && (strict_natal_orb || exact_instant_mode));
-        double score = max_spd[targets[k].p_idx] * static_cast<double>(targets[k].options.size()) * (is_tight ? 1.0 : 100.0);
-        if (score < best_score) { best_score = score; anchor_idx = static_cast<int>(k); }
     }
 
     // Header
     string target_summary = "";
-    for (size_t k = 0; k < targets.size(); k++) {
-        target_summary += targets[k].label;
-        if (k + 1 < targets.size()) target_summary += "  +  ";
+    for (size_t k = 0; k < base_targets.size(); k++) {
+        target_summary += base_targets[k].label;
+        if (k + 1 < base_targets.size()) target_summary += "  +  ";
     }
 
     const char* varga_title = (varga_mode == 1) ? "D9 NAVAMSHA" : ((varga_mode == 2) ? "RASI-TULYA-NAVAMSHA (D1 -> D9 NATAL)" : "D1 RASI");
-    char mode_buf[128];
-    if (exact_instant_mode)       snprintf(mode_buf, sizeof(mode_buf), "EXACT CROSSING (0°00')");
-    else if (orb_target_count > 0) snprintf(mode_buf, sizeof(mode_buf), "±%.2f° Orb (override with orb=<deg> or 'exact')", dms_orb);
-    else                          snprintf(mode_buf, sizeof(mode_buf), "Whole-Sign %s Match (0° to 30°)", transit_d9 ? "D9" : "Rashi");
+    char mode_buf[160];
+    if (exact_instant_mode)        snprintf(mode_buf, sizeof(mode_buf), "EXACT CROSSING (0°00')");
+    else if (rashi_orb_mode)       snprintf(mode_buf, sizeof(mode_buf), "Whole-Sign %s Match (orb=rashi, Exact DMS Sep Listed)", transit_d9 ? "D9" : "Rashi");
+    else if (orb_target_count > 0) snprintf(mode_buf, sizeof(mode_buf), "±%.2f° Orb (override with orb=<deg>, orb=rashi, or 'exact')", dms_orb);
+    else                           snprintf(mode_buf, sizeof(mode_buf), "Whole-Sign %s Match (0° to 30°)", transit_d9 ? "D9" : "Rashi");
 
     if (html) {
-        printf("<h3 style='color: var(--accent); margin-top: 20px;'>MULTI-PLANET %s DEGREE / RASHI OR-OVERLAP SCANNER</h3>\n", varga_title);
+        printf("<h3 style='color: var(--accent); margin-top: 20px;'>%s %s DEGREE / RASHI %s</h3>\n",
+               has_exact_time ? "EXACT MOMENT" : "MULTI-PLANET", varga_title,
+               has_exact_time ? "SNAPSHOT SCANNER" : "OR-OVERLAP SCANNER");
         printf("<p style='color:#aaa;'><b>Targets:</b> %s<br><b>Scope:</b> %s | <b>Match Mode:</b> %s | <b>Aspects:</b> %s</p>\n",
                target_summary.c_str(), scope_str.c_str(), mode_buf,
                include_mutual ? "Mutual" : (include_aspects ? "Transit->Target" : "Conjunction Only"));
     } else {
         printf("\n=========================================================================================================================================================\n");
-        printf("=== MULTI-PLANET %s DEGREE / RASHI OR-OVERLAP SCANNER ===\n", varga_title);
+        printf("=== %s %s DEGREE / RASHI %s ===\n",
+               has_exact_time ? "EXACT MOMENT" : "MULTI-PLANET", varga_title,
+               has_exact_time ? "SNAPSHOT SCANNER" : "OR-OVERLAP SCANNER");
         printf("Targets : %s\n", target_summary.c_str());
         printf("Scope   : %s | Mode: %s | Aspects: %s\n",
                scope_str.c_str(), mode_buf,
                include_mutual ? "Mutual" : (include_aspects ? "Transit->Target" : "Conjunction Only"));
         printf("=========================================================================================================================================================\n");
+    }
+
+    // =========================================================================
+    // MODE 0: EXACT MOMENT SNAPSHOT (When HH MM [SS] or HH:MM[:SS] is provided)
+    // =========================================================================
+    if (has_exact_time) {
+        struct SnapHit {
+            double tight_abs;
+            double tight_signed;
+            bool has_sep;
+            int sort_p;
+            string detail;
+        };
+        vector<SnapHit> snap_hits;
+        double snap_orb = exact_instant_mode ? 0.05 : dms_orb;
+
+        for (const auto& targets : target_combos) {
+            bool all_ok = true;
+            double tight_abs = 999.0;
+            double tight_signed = 0.0;
+            bool has_sep = false;
+            string det = "";
+
+            for (size_t k = 0; k < targets.size(); k++) {
+                TargetEval ev = eval_one(targets[k], exact_jd, snap_orb);
+                if (!ev.matched) { all_ok = false; break; }
+
+                if (targets[k].has_dms || targets[k].has_natal) {
+                    has_sep = true;
+                    if (std::abs(ev.signed_sep) < tight_abs) {
+                        tight_abs = std::abs(ev.signed_sep);
+                        tight_signed = ev.signed_sep;
+                    }
+                }
+
+                string ptag = get_p_name_local(targets[k].p_idx);
+                if (targets[k].p_idx >= 1 && targets[k].p_idx <= 7 && ev.vel < 0.0) ptag += "[R]";
+                if (!ev.detail_tag.empty()) ptag += "[" + ev.detail_tag + "]";
+
+                bool show_outer_sep = (targets[k].options.size() == 1) && (targets[k].has_dms || targets[k].has_natal);
+                if (show_outer_sep) det += ptag + "(" + fmt_deg_short(ev.lon) + ", " + fmt_signed_dm(ev.signed_sep) + ")";
+                else                det += ptag + "(" + fmt_deg_short(ev.lon) + ")";
+                if (k + 1 < targets.size()) det += " + ";
+            }
+
+            if (all_ok) {
+                int sort_p = all_slots.empty() ? targets[0].p_idx : targets[all_slots[0]].p_idx;
+                snap_hits.push_back({tight_abs, tight_signed, has_sep, sort_p, det});
+            }
+        }
+
+        if (sort_type == "planet") {
+            sort(snap_hits.begin(), snap_hits.end(), [](const SnapHit& a, const SnapHit& b) {
+                return (a.sort_p != b.sort_p) ? (a.sort_p < b.sort_p) : (a.tight_abs < b.tight_abs);
+            });
+        } else {
+            sort(snap_hits.begin(), snap_hits.end(), [](const SnapHit& a, const SnapHit& b) {
+                if (std::abs(a.tight_abs - b.tight_abs) > 1e-6) return a.tight_abs < b.tight_abs;
+                return a.sort_p < b.sort_p;
+            });
+        }
+
+        string ts_str = fmt_jd_local(exact_jd, true);
+        const char* snap_hdr = transit_d9
+            ? "D9 Planetary Positions & Active Hits (at Exact Moment)"
+            : "Planetary Positions & Active Hits (at Exact Moment)";
+
+        if (snap_hits.empty()) {
+            if (html) printf("<p style='color:#888;'>No active matches found at %s.</p>\n", ts_str.c_str());
+            else      printf("No active matches found at %s.\n=========================================================================================================================================================\n", ts_str.c_str());
+            return;
+        }
+
+        if (html) {
+            printf("<table class='data-table'><tr><th>Exact Date &amp; Time</th><th>Tightest Sep</th><th>%s</th></tr>\n", snap_hdr);
+            for (const auto& h : snap_hits) {
+                string sep_s = h.has_sep ? fmt_signed_dm(h.tight_signed) : "-";
+                printf("<tr><td><b>%s</b></td><td><b style='color:#f1c40f;'>%s</b></td><td>%s</td></tr>\n",
+                       ts_str.c_str(), sep_s.c_str(), h.detail.c_str());
+            }
+            printf("</table>\n");
+        } else {
+            printf("%-19s | %-12s | %s\n", "Exact Date & Time", "Tightest Sep", snap_hdr);
+            printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            for (const auto& h : snap_hits) {
+                string sep_s = h.has_sep ? fmt_signed_dm(h.tight_signed) : "-";
+                printf("%-19s | %s | %s\n", ts_str.c_str(), pad_utf8(sep_s, 12).c_str(), h.detail.c_str());
+            }
+            printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            printf("Summary : %zu active match(es) at %s.  (-pre/+post relative to motion; sorted by %s)\n",
+                   snap_hits.size(), ts_str.c_str(), (sort_type == "planet" ? "planet" : "tightest separation"));
+            printf("=========================================================================================================================================================\n");
+        }
+        return;
     }
 
     // =========================================================================
@@ -14383,80 +15376,104 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
             printf("Note: 'exact' / 'orb=0' requires at least one Exact DMS or Natal target.\n");
             return;
         }
-        const auto& anc = targets[anchor_idx];
-        double step = std::min(1.0, std::max(1.0 / 288.0, 2.0 / max_spd[anc.p_idx]));
 
-        struct ExactHit { double jd; string detail; };
-        vector<ExactHit> hits;
+        struct ExactHit { double jd; int sort_p; string detail; };
+        vector<ExactHit> all_hits;
 
-        for (const auto& opt : anc.options) {
-            if (!opt.is_dms && !opt.is_natal) continue;
-            for (const auto& asp : get_asps(anc.p_idx, include_aspects)) {
-                double prev_jd = start_jd;
-                double lon0, vel0;
-                get_t_state(anc.p_idx, prev_jd, lon0, vel0);
-                double prev_d = signed_diff_360(fmod(lon0 + asp.angle, 360.0), opt.target_lon);
+        for (const auto& targets : target_combos) {
+            int anchor_idx = 0;
+            double best_score = 1e9;
+            for (size_t k = 0; k < targets.size(); k++) {
+                bool is_tight = targets[k].has_dms || targets[k].has_natal;
+                double score = max_spd[targets[k].p_idx] * static_cast<double>(targets[k].options.size()) * (is_tight ? 1.0 : 100.0);
+                if (score < best_score) { best_score = score; anchor_idx = static_cast<int>(k); }
+            }
 
-                for (double jd = start_jd + step; jd <= end_jd + step * 0.5; jd += step) {
-                    double cur_jd = std::min(jd, end_jd);
-                    double lon1, vel1;
-                    get_t_state(anc.p_idx, cur_jd, lon1, vel1);
-                    double cur_d = signed_diff_360(fmod(lon1 + asp.angle, 360.0), opt.target_lon);
+            const auto& anc = targets[anchor_idx];
+            double step = std::min(1.0, std::max(1.0 / 288.0, 2.0 / max_spd[anc.p_idx]));
+            int sort_p = all_slots.empty() ? targets[0].p_idx : targets[all_slots[0]].p_idx;
+            vector<ExactHit> combo_hits;
 
-                    if (std::abs(prev_d) < 30.0 && std::abs(cur_d) < 30.0 &&
-                        ((prev_d <= 0.0 && cur_d >= 0.0) || (prev_d >= 0.0 && cur_d <= 0.0))) {
-                        double lo = prev_jd, hi = cur_jd, d_lo = prev_d;
-                        for (int it = 0; it < 24; it++) {
-                            double mid = 0.5 * (lo + hi);
-                            double lm, vm; get_t_state(anc.p_idx, mid, lm, vm);
-                            double dm = signed_diff_360(fmod(lm + asp.angle, 360.0), opt.target_lon);
-                            if ((d_lo <= 0.0 && dm <= 0.0) || (d_lo >= 0.0 && dm >= 0.0)) { lo = mid; d_lo = dm; }
-                            else { hi = mid; }
-                        }
-                        double cross_jd = 0.5 * (lo + hi);
-                        double dup_tol = transit_d9 ? 0.02 : 0.25;
-                        bool dup = false;
-                        for (const auto& h : hits) if (std::abs(h.jd - cross_jd) < dup_tol) dup = true;
+            for (const auto& opt : anc.options) {
+                if (!opt.is_dms && !opt.is_natal) continue;
+                for (const auto& asp : get_asps(anc.p_idx, include_aspects)) {
+                    double prev_jd = start_jd;
+                    double lon0, vel0;
+                    get_t_state(anc.p_idx, prev_jd, lon0, vel0);
+                    double prev_d = signed_diff_360(fmod(lon0 + asp.angle, 360.0), opt.target_lon);
 
-                        if (!dup) {
-                            bool all_ok = true;
-                            string det = "";
-                            for (size_t k = 0; k < targets.size(); k++) {
-                                double local_orb = (static_cast<int>(k) == anchor_idx) ? 0.05 : 0.5;
-                                TargetEval ev = eval_one(targets[k], cross_jd, local_orb);
-                                if (!ev.matched) { all_ok = false; break; }
-                                string ptag = get_p_name_local(targets[k].p_idx);
-                                if (targets[k].p_idx <= 7 && ev.vel < 0.0) ptag += "[R]";
-                                if (!ev.asp_tag.empty()) ptag += "[" + ev.asp_tag + "]";
-                                det += ptag + "(" + fmt_deg_short(ev.lon) + ")";
-                                if (k + 1 < targets.size()) det += " + ";
+                    for (double jd = start_jd + step; jd <= end_jd + step * 0.5; jd += step) {
+                        double cur_jd = std::min(jd, end_jd);
+                        double lon1, vel1;
+                        get_t_state(anc.p_idx, cur_jd, lon1, vel1);
+                        double cur_d = signed_diff_360(fmod(lon1 + asp.angle, 360.0), opt.target_lon);
+
+                        if (std::abs(prev_d) < 30.0 && std::abs(cur_d) < 30.0 &&
+                            ((prev_d <= 0.0 && cur_d >= 0.0) || (prev_d >= 0.0 && cur_d <= 0.0))) {
+                            double lo = prev_jd, hi = cur_jd, d_lo = prev_d;
+                            for (int it = 0; it < 24; it++) {
+                                double mid = 0.5 * (lo + hi);
+                                double lm, vm; get_t_state(anc.p_idx, mid, lm, vm);
+                                double dm = signed_diff_360(fmod(lm + asp.angle, 360.0), opt.target_lon);
+                                if ((d_lo <= 0.0 && dm <= 0.0) || (d_lo >= 0.0 && dm >= 0.0)) { lo = mid; d_lo = dm; }
+                                else { hi = mid; }
                             }
-                            if (all_ok) hits.push_back({cross_jd, det});
+                            double cross_jd = 0.5 * (lo + hi);
+                            double dup_tol = transit_d9 ? 0.02 : 0.25;
+                            bool dup = false;
+                            for (const auto& h : combo_hits) if (std::abs(h.jd - cross_jd) < dup_tol) dup = true;
+
+                            if (!dup) {
+                                bool all_ok = true;
+                                string det = "";
+                                for (size_t k = 0; k < targets.size(); k++) {
+                                    double local_orb = (static_cast<int>(k) == anchor_idx) ? 0.05 : 0.5;
+                                    TargetEval ev = eval_one(targets[k], cross_jd, local_orb);
+                                    if (!ev.matched) { all_ok = false; break; }
+                                    string ptag = get_p_name_local(targets[k].p_idx);
+                                    if (targets[k].p_idx >= 1 && targets[k].p_idx <= 7 && ev.vel < 0.0) ptag += "[R]";
+                                    if (!ev.detail_tag.empty()) ptag += "[" + ev.detail_tag + "]";
+                                    bool show_outer_sep = (targets[k].options.size() == 1) && (targets[k].has_dms || targets[k].has_natal);
+                                    if (show_outer_sep) det += ptag + "(" + fmt_deg_short(ev.lon) + ", " + fmt_signed_dm(ev.signed_sep) + ")";
+                                    else                det += ptag + "(" + fmt_deg_short(ev.lon) + ")";
+                                    if (k + 1 < targets.size()) det += " + ";
+                                }
+                                if (all_ok) combo_hits.push_back({cross_jd, sort_p, det});
+                            }
                         }
+                        prev_jd = cur_jd;
+                        prev_d = cur_d;
+                        if (cur_jd >= end_jd) break;
                     }
-                    prev_jd = cur_jd;
-                    prev_d = cur_d;
-                    if (cur_jd >= end_jd) break;
                 }
             }
+            for (const auto& h : combo_hits) all_hits.push_back(h);
         }
 
-        sort(hits.begin(), hits.end(), [](const ExactHit& a, const ExactHit& b) { return a.jd < b.jd; });
+        if (sort_type == "planet") {
+            sort(all_hits.begin(), all_hits.end(), [](const ExactHit& a, const ExactHit& b) {
+                return (a.sort_p != b.sort_p) ? (a.sort_p < b.sort_p) : (a.jd < b.jd);
+            });
+        } else {
+            sort(all_hits.begin(), all_hits.end(), [](const ExactHit& a, const ExactHit& b) {
+                return (a.jd != b.jd) ? (a.jd < b.jd) : (a.sort_p < b.sort_p);
+            });
+        }
 
-        if (hits.empty()) {
-            printf("No exact crossing alignments found in this range. (Try default ±2.0° orb or 'orb=1'.)\n");
+        if (all_hits.empty()) {
+            printf("No exact crossing alignments found in this range. (Try default ±2.0° orb, 'orb=1', or 'orb=rashi'.)\n");
         } else {
             if (html) {
                 printf("<table class='data-table'><tr><th>Exact Date & Time</th><th>%s</th></tr>\n",
                        transit_d9 ? "D9 Planetary Positions at Exact Crossing" : "Planetary Positions at Exact Crossing");
-                for (const auto& h : hits) printf("<tr><td><b>%s</b></td><td>%s</td></tr>\n", fmt_jd_local(h.jd, true).c_str(), h.detail.c_str());
+                for (const auto& h : all_hits) printf("<tr><td><b>%s</b></td><td>%s</td></tr>\n", fmt_jd_local(h.jd, true).c_str(), h.detail.c_str());
                 printf("</table>\n");
             } else {
                 printf("%-21s | %s\n", "Exact Date & Time", transit_d9 ? "D9 Planetary Positions at Exact Crossing" : "Planetary Positions at Exact Crossing");
                 printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
-                for (const auto& h : hits) printf("%-21s | %s\n", fmt_jd_local(h.jd, true).c_str(), h.detail.c_str());
+                for (const auto& h : all_hits) printf("%-21s | %s\n", fmt_jd_local(h.jd, true).c_str(), h.detail.c_str());
                 printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
-                printf("Total Exact Alignments: %zu\n", hits.size());
+                printf("Total Exact Alignments: %zu\n", all_hits.size());
             }
         }
         return;
@@ -14465,189 +15482,227 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
     // =========================================================================
     // MODE B: OVERLAP WINDOWS (Whole-Sign Rashi/OR + Exact DMS/Orb)
     // =========================================================================
-    double anc_spd = max_spd[targets[anchor_idx].p_idx];
-    bool anc_tight = targets[anchor_idx].has_dms || (targets[anchor_idx].has_natal && strict_natal_orb);
-    double coarse_step = anc_tight
-        ? std::min(1.0, std::max(1.0 / 1440.0, (dms_orb / anc_spd) * 0.45))
-        : std::min(1.0, std::max(1.0 / 96.0,   (25.0 / anc_spd) * 0.25));
-
-    // Stage 1: Extract anchor candidate intervals
-    vector<pair<double, double>> anchor_intervals;
-    bool in_anc = false;
-    double a_start = start_jd;
-    for (double jd = start_jd; jd <= end_jd; jd += coarse_step) {
-        bool ok = eval_one(targets[anchor_idx], jd, dms_orb).matched;
-        if (ok && !in_anc) {
-            in_anc = true;
-            a_start = std::max(start_jd, jd - coarse_step);
-        } else if (!ok && in_anc) {
-            in_anc = false;
-            double a_end = std::min(end_jd, jd);
-            if (!anchor_intervals.empty() && a_start <= anchor_intervals.back().second) {
-                anchor_intervals.back().second = std::max(anchor_intervals.back().second, a_end);
-            } else {
-                anchor_intervals.push_back({a_start, a_end});
-            }
-        }
-    }
-    if (in_anc) {
-        if (!anchor_intervals.empty() && a_start <= anchor_intervals.back().second) {
-            anchor_intervals.back().second = end_jd;
-        } else {
-            anchor_intervals.push_back({a_start, end_jd});
-        }
-    }
-
-    // Determine adaptive fine step across all targets (scaled for D9)
-    double fine_step = 0.25;
-    for (const auto& t : targets) {
-        bool t_tight = t.has_dms || (t.has_natal && strict_natal_orb);
-        double need = t_tight
-            ? (dms_orb / max_spd[t.p_idx]) * 0.45
-            : (25.0 / max_spd[t.p_idx]) * 0.25;
-        if (need < fine_step) fine_step = need;
-    }
-    fine_step = std::max(1.0 / 1440.0, std::min(0.25, fine_step));
-
     struct OverlapWin {
         double start_jd, end_jd, peak_jd;
         double peak_signed_sep;
         bool single_dms;
+        int sort_p;
         string sig;
         string detail;
     };
-    vector<OverlapWin> windows;
+    vector<OverlapWin> all_windows;
 
-    auto compute_peak = [&](OverlapWin& w) {
-        double best_jd = 0.5 * (w.start_jd + w.end_jd);
-        double best_metric = 0.0;
-        double best_signed = 0.0;
-
-        if (orb_target_count > 0) {
-            int samples = std::max(24, std::min(400, static_cast<int>((w.end_jd - w.start_jd) / (1.0 / 96.0))));
-            best_metric = 1e9;
-
-            for (int s = 0; s <= samples; s++) {
-                double tjd = w.start_jd + (w.end_jd - w.start_jd) * (static_cast<double>(s) / samples);
-                double metric = 0.0;
-                double first_signed = 0.0;
-                bool got_orb = false;
-                for (const auto& t : targets) {
-                    if (!t.has_dms && !(t.has_natal && strict_natal_orb)) continue;
-                    TargetEval ev = eval_one(t, tjd, dms_orb + 0.05);
-                    double asep = std::abs(ev.signed_sep);
-                    if (asep > metric) metric = asep;
-                    if (!got_orb) { first_signed = ev.signed_sep; got_orb = true; }
-                }
-                if (metric < best_metric) {
-                    best_metric = metric;
-                    best_jd = tjd;
-                    best_signed = first_signed;
-                }
-            }
-
-            double step_m = (w.end_jd - w.start_jd) / samples;
-            double r_lo = std::max(w.start_jd, best_jd - step_m);
-            double r_hi = std::min(w.end_jd, best_jd + step_m);
-            for (int s = 0; s <= 40; s++) {
-                double tjd = r_lo + (r_hi - r_lo) * (static_cast<double>(s) / 40.0);
-                double metric = 0.0;
-                double first_signed = 0.0;
-                bool got_orb = false;
-                for (const auto& t : targets) {
-                    if (!t.has_dms && !(t.has_natal && strict_natal_orb)) continue;
-                    TargetEval ev = eval_one(t, tjd, dms_orb + 0.05);
-                    double asep = std::abs(ev.signed_sep);
-                    if (asep > metric) metric = asep;
-                    if (!got_orb) { first_signed = ev.signed_sep; got_orb = true; }
-                }
-                if (metric < best_metric) {
-                    best_metric = metric;
-                    best_jd = tjd;
-                    best_signed = first_signed;
-                }
-            }
-        }
-
-        w.peak_jd = best_jd;
-        w.single_dms = (orb_target_count == 1);
-        w.peak_signed_sep = w.single_dms ? best_signed : best_metric;
-
-        string det = "";
-        for (size_t k = 0; k < targets.size(); k++) {
-            TargetEval ev = eval_one(targets[k], best_jd, dms_orb + 0.05);
-            string ptag = get_p_name_local(targets[k].p_idx);
-            if (targets[k].p_idx <= 7 && ev.vel < 0.0) ptag += "[R]";
-            if (!ev.asp_tag.empty()) ptag += "[" + ev.asp_tag + "]";
-            if (targets[k].has_dms || (targets[k].has_natal && strict_natal_orb)) {
-                det += ptag + "(" + fmt_deg_short(ev.lon) + ", " + fmt_signed_dm(ev.signed_sep) + ")";
-            } else {
-                det += ptag + "(" + fmt_deg_short(ev.lon) + ")";
-            }
-            if (k + 1 < targets.size()) det += " + ";
-        }
-        w.detail = det;
-    };
-
-    // Stage 2: Fine multi-target sweep inside anchor intervals (splitting cleanly on OR/aspect transitions)
     double merge_tol = transit_d9 ? 0.002 : 0.02;
     double step_past = transit_d9 ? (1.0 / 5760.0) : (1.0 / 1440.0);
 
-    for (const auto& iv : anchor_intervals) {
-        double jd = iv.first;
-        while (jd <= iv.second) {
-            double prev_jd = jd;
-            string active_sig = eval_sig(jd, dms_orb);
-            if (!active_sig.empty()) {
-                double lo = std::max(start_jd, jd - fine_step);
-                double hi = jd;
-                double w_start = lo;
-                if (eval_sig(lo, dms_orb) != active_sig) {
-                    for (int it = 0; it < 16; it++) {
-                        double mid = 0.5 * (lo + hi);
-                        if (eval_sig(mid, dms_orb) == active_sig) hi = mid;
-                        else lo = mid;
-                    }
-                    w_start = hi;
-                }
+    for (const auto& targets : target_combos) {
+        auto eval_sig = [&](double jd, double active_dms_orb) -> string {
+            string sig = "";
+            for (const auto& t : targets) {
+                TargetEval ev = eval_one(t, jd, active_dms_orb);
+                if (!ev.matched) return "";
+                sig += ev.asp_tag;
+                sig += "|";
+            }
+            return sig;
+        };
 
-                double cur = jd + fine_step;
-                while (cur <= end_jd && eval_sig(cur, dms_orb) == active_sig) cur += fine_step;
+        int anchor_idx = 0;
+        double best_score = 1e9;
+        for (size_t k = 0; k < targets.size(); k++) {
+            bool is_tight = (!rashi_orb_mode && targets[k].has_dms) || (targets[k].has_natal && strict_natal_orb);
+            double score = max_spd[targets[k].p_idx] * static_cast<double>(targets[k].options.size()) * (is_tight ? 1.0 : 100.0);
+            if (score < best_score) { best_score = score; anchor_idx = static_cast<int>(k); }
+        }
 
-                lo = cur - fine_step;
-                hi = std::min(end_jd, cur);
-                double w_end = hi;
-                if (eval_sig(hi, dms_orb) != active_sig) {
-                    for (int it = 0; it < 16; it++) {
-                        double mid = 0.5 * (lo + hi);
-                        if (eval_sig(mid, dms_orb) == active_sig) lo = mid;
-                        else hi = mid;
-                    }
-                    w_end = lo;
-                }
+        double anc_spd = max_spd[targets[anchor_idx].p_idx];
+        bool anc_tight = (!rashi_orb_mode && targets[anchor_idx].has_dms) || (targets[anchor_idx].has_natal && strict_natal_orb);
+        double coarse_step = anc_tight
+            ? std::min(1.0, std::max(1.0 / 1440.0, (dms_orb / anc_spd) * 0.45))
+            : std::min(1.0, std::max(1.0 / 96.0,   (25.0 / anc_spd) * 0.25));
 
-                if (!windows.empty() && windows.back().sig == active_sig && w_start <= windows.back().end_jd + merge_tol) {
-                    windows.back().end_jd = std::max(windows.back().end_jd, w_end);
-                    compute_peak(windows.back());
+        vector<pair<double, double>> anchor_intervals;
+        bool in_anc = false;
+        double a_start = start_jd;
+        for (double jd = start_jd; jd <= end_jd; jd += coarse_step) {
+            bool ok = eval_one(targets[anchor_idx], jd, dms_orb).matched;
+            if (ok && !in_anc) {
+                in_anc = true;
+                a_start = std::max(start_jd, jd - coarse_step);
+            } else if (!ok && in_anc) {
+                in_anc = false;
+                double a_end = std::min(end_jd, jd);
+                if (!anchor_intervals.empty() && a_start <= anchor_intervals.back().second) {
+                    anchor_intervals.back().second = std::max(anchor_intervals.back().second, a_end);
                 } else {
-                    OverlapWin w{w_start, w_end, w_start, 0.0, false, active_sig, ""};
-                    compute_peak(w);
-                    windows.push_back(w);
+                    anchor_intervals.push_back({a_start, a_end});
                 }
-
-                if (w_end >= end_jd - 1e-6) break;
-                jd = w_end + step_past;
-                if (jd <= prev_jd) jd = prev_jd + fine_step;
-            } else {
-                jd += fine_step;
             }
         }
+        if (in_anc) {
+            if (!anchor_intervals.empty() && a_start <= anchor_intervals.back().second) {
+                anchor_intervals.back().second = end_jd;
+            } else {
+                anchor_intervals.push_back({a_start, end_jd});
+            }
+        }
+
+        double fine_step = 0.25;
+        for (const auto& t : targets) {
+            bool t_tight = (!rashi_orb_mode && t.has_dms) || (t.has_natal && strict_natal_orb);
+            double need = t_tight
+                ? (dms_orb / max_spd[t.p_idx]) * 0.45
+                : (25.0 / max_spd[t.p_idx]) * 0.25;
+            if (need < fine_step) fine_step = need;
+        }
+        fine_step = std::max(1.0 / 1440.0, std::min(0.25, fine_step));
+
+        int sort_p = all_slots.empty() ? targets[0].p_idx : targets[all_slots[0]].p_idx;
+        vector<OverlapWin> combo_wins;
+
+        auto compute_peak = [&](OverlapWin& w) {
+            double best_jd = 0.5 * (w.start_jd + w.end_jd);
+            double best_metric = 0.0;
+            double best_signed = 0.0;
+
+            if (orb_target_count > 0) {
+                int samples = std::max(24, std::min(400, static_cast<int>((w.end_jd - w.start_jd) / (1.0 / 96.0))));
+                best_metric = 1e9;
+
+                for (int s = 0; s <= samples; s++) {
+                    double tjd = w.start_jd + (w.end_jd - w.start_jd) * (static_cast<double>(s) / samples);
+                    double metric = 0.0;
+                    double first_signed = 0.0;
+                    bool got_orb = false;
+                    for (const auto& t : targets) {
+                        if (!((!rashi_orb_mode && t.has_dms) || (t.has_natal && strict_natal_orb))) continue;
+                        TargetEval ev = eval_one(t, tjd, dms_orb + 0.05);
+                        double asep = std::abs(ev.signed_sep);
+                        if (asep > metric) metric = asep;
+                        if (!got_orb) { first_signed = ev.signed_sep; got_orb = true; }
+                    }
+                    if (metric < best_metric) {
+                        best_metric = metric;
+                        best_jd = tjd;
+                        best_signed = first_signed;
+                    }
+                }
+
+                double step_m = (w.end_jd - w.start_jd) / samples;
+                double r_lo = std::max(w.start_jd, best_jd - step_m);
+                double r_hi = std::min(w.end_jd, best_jd + step_m);
+                for (int s = 0; s <= 40; s++) {
+                    double tjd = r_lo + (r_hi - r_lo) * (static_cast<double>(s) / 40.0);
+                    double metric = 0.0;
+                    double first_signed = 0.0;
+                    bool got_orb = false;
+                    for (const auto& t : targets) {
+                        if (!((!rashi_orb_mode && t.has_dms) || (t.has_natal && strict_natal_orb))) continue;
+                        TargetEval ev = eval_one(t, tjd, dms_orb + 0.05);
+                        double asep = std::abs(ev.signed_sep);
+                        if (asep > metric) metric = asep;
+                        if (!got_orb) { first_signed = ev.signed_sep; got_orb = true; }
+                    }
+                    if (metric < best_metric) {
+                        best_metric = metric;
+                        best_jd = tjd;
+                        best_signed = first_signed;
+                    }
+                }
+            }
+
+            w.peak_jd = best_jd;
+            w.single_dms = (orb_target_count == 1);
+            w.peak_signed_sep = w.single_dms ? best_signed : best_metric;
+
+            string det = "";
+            for (size_t k = 0; k < targets.size(); k++) {
+                TargetEval ev = eval_one(targets[k], best_jd, dms_orb + 0.05);
+                string ptag = get_p_name_local(targets[k].p_idx);
+                if (targets[k].p_idx >= 1 && targets[k].p_idx <= 7 && ev.vel < 0.0) ptag += "[R]";
+                if (!ev.detail_tag.empty()) ptag += "[" + ev.detail_tag + "]";
+
+                bool show_outer_sep = (targets[k].options.size() == 1) && (targets[k].has_dms || targets[k].has_natal);
+                if (show_outer_sep) {
+                    det += ptag + "(" + fmt_deg_short(ev.lon) + ", " + fmt_signed_dm(ev.signed_sep) + ")";
+                } else {
+                    det += ptag + "(" + fmt_deg_short(ev.lon) + ")";
+                }
+                if (k + 1 < targets.size()) det += " + ";
+            }
+            w.detail = det;
+        };
+
+        for (const auto& iv : anchor_intervals) {
+            double jd = iv.first;
+            while (jd <= iv.second) {
+                double prev_jd = jd;
+                string active_sig = eval_sig(jd, dms_orb);
+                if (!active_sig.empty()) {
+                    double lo = std::max(start_jd, jd - fine_step);
+                    double hi = jd;
+                    double w_start = lo;
+                    if (eval_sig(lo, dms_orb) != active_sig) {
+                        for (int it = 0; it < 16; it++) {
+                            double mid = 0.5 * (lo + hi);
+                            if (eval_sig(mid, dms_orb) == active_sig) hi = mid;
+                            else lo = mid;
+                        }
+                        w_start = hi;
+                    }
+
+                    double cur = jd + fine_step;
+                    while (cur <= end_jd && eval_sig(cur, dms_orb) == active_sig) cur += fine_step;
+
+                    lo = cur - fine_step;
+                    hi = std::min(end_jd, cur);
+                    double w_end = hi;
+                    if (eval_sig(hi, dms_orb) != active_sig) {
+                        for (int it = 0; it < 16; it++) {
+                            double mid = 0.5 * (lo + hi);
+                            if (eval_sig(mid, dms_orb) == active_sig) lo = mid;
+                            else hi = mid;
+                        }
+                        w_end = lo;
+                    }
+
+                    if (!combo_wins.empty() && combo_wins.back().sig == active_sig && w_start <= combo_wins.back().end_jd + merge_tol) {
+                        combo_wins.back().end_jd = std::max(combo_wins.back().end_jd, w_end);
+                        compute_peak(combo_wins.back());
+                    } else {
+                        OverlapWin w{w_start, w_end, w_start, 0.0, false, sort_p, active_sig, ""};
+                        compute_peak(w);
+                        combo_wins.push_back(w);
+                    }
+
+                    if (w_end >= end_jd - 1e-6) break;
+                    jd = w_end + step_past;
+                    if (jd <= prev_jd) jd = prev_jd + fine_step;
+                } else {
+                    jd += fine_step;
+                }
+            }
+        }
+
+        for (const auto& w : combo_wins) all_windows.push_back(w);
     }
 
-    if (windows.empty()) {
+    if (all_windows.empty()) {
         if (html) printf("<p style='color:#888;'>No simultaneous overlap windows found in this range.</p>\n");
         else      printf("No simultaneous overlap windows found in this range.\n=========================================================================================================================================================\n");
         return;
+    }
+
+    if (sort_type == "planet") {
+        sort(all_windows.begin(), all_windows.end(), [](const OverlapWin& a, const OverlapWin& b) {
+            return (a.sort_p != b.sort_p) ? (a.sort_p < b.sort_p) : (a.start_jd < b.start_jd);
+        });
+    } else {
+        sort(all_windows.begin(), all_windows.end(), [](const OverlapWin& a, const OverlapWin& b) {
+            if (std::abs(a.start_jd - b.start_jd) > 1e-6) return a.start_jd < b.start_jd;
+            if (std::abs(a.end_jd - b.end_jd) > 1e-6)     return a.end_jd < b.end_jd;
+            return a.sort_p < b.sort_p;
+        });
     }
 
     auto fmt_peak_sep = [&](const OverlapWin& w, bool for_html) {
@@ -14669,7 +15724,7 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
     if (html) {
         if (orb_target_count > 0) {
             printf("<table class='data-table'><tr><th>Window Start</th><th>Window End</th><th>Duration</th><th>Peak Time (DMS Sep)</th><th>%s</th></tr>\n", pos_hdr);
-            for (const auto& w : windows) {
+            for (const auto& w : all_windows) {
                 string pk = fmt_jd_local(w.peak_jd, false) + " (" + fmt_peak_sep(w, true) + ")";
                 printf("<tr><td>%s</td><td>%s</td><td>%s</td><td><b style='color:#f1c40f;'>%s</b></td><td>%s</td></tr>\n",
                        fmt_jd_local(w.start_jd, true).c_str(), fmt_jd_local(w.end_jd, true).c_str(),
@@ -14677,7 +15732,7 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
             }
         } else {
             printf("<table class='data-table'><tr><th>Window Start</th><th>Window End</th><th>Duration</th><th>%s</th></tr>\n", mid_hdr);
-            for (const auto& w : windows) {
+            for (const auto& w : all_windows) {
                 printf("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>\n",
                        fmt_jd_local(w.start_jd, true).c_str(), fmt_jd_local(w.end_jd, true).c_str(),
                        fmt_dur(w.end_jd - w.start_jd).c_str(), w.detail.c_str());
@@ -14689,7 +15744,7 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
             printf("%-19s | %-19s | %-12s | %-28s | %s\n",
                    "Window Start", "Window End", "Duration", "Peak Time (DMS Sep)", pos_hdr);
             printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
-            for (const auto& w : windows) {
+            for (const auto& w : all_windows) {
                 string pk = fmt_jd_local(w.peak_jd, false) + " (" + fmt_peak_sep(w, false) + ")";
                 printf("%-19s | %-19s | %-12s | %s | %s\n",
                        fmt_jd_local(w.start_jd, true).c_str(),
@@ -14699,12 +15754,12 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
                        w.detail.c_str());
             }
             printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
-            printf("Summary : %zu simultaneous overlap window(s) found.  (* = exact 0°00' crossing inside window; -pre/+post relative to motion)\n", windows.size());
+            printf("Summary : %zu simultaneous overlap window(s) found.  (* = exact 0°00' crossing inside window; -pre/+post relative to motion)\n", all_windows.size());
         } else {
             printf("%-19s | %-19s | %-12s | %s\n",
                    "Window Start", "Window End", "Duration", mid_hdr);
             printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
-            for (const auto& w : windows) {
+            for (const auto& w : all_windows) {
                 printf("%-19s | %-19s | %-12s | %s\n",
                        fmt_jd_local(w.start_jd, true).c_str(),
                        fmt_jd_local(w.end_jd, true).c_str(),
@@ -14712,12 +15767,13 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
                        w.detail.c_str());
             }
             printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
-            printf("Summary : %zu simultaneous overlap window(s) found.\n", windows.size());
+            printf("Summary : %zu simultaneous overlap window(s) found.%s\n",
+                   all_windows.size(),
+                   (rashi_orb_mode || has_exact_capable) ? "  (-pre/+post relative to motion)" : "");
         }
         printf("=========================================================================================================================================================\n");
     }
 }
-
 void calculate_synastry(const JyotishaEngine& p1, const JyotishaEngine& p2, string g1 = "", string g2 = "") {
     bool te = p1.telugu_mode; 
     bool html = p1.html_mode;
@@ -16072,6 +17128,8 @@ GLOBAL FLAGS (can be placed anywhere in the command):
         orb     Strict ±2.0° orb radius (left & right around exact target/Natal degree).
         orb=<d> Custom orb radius 0..30° (e.g. orb=1, orb=1.5, orb=3); displays Peak Time & Sep.
         exact   (or orb=0) Exact-second 0°00' crossing check for mixed DMS/Natal overlaps.
+		exclude=p1,p2 | -p1   Exclude planets from 'all' wildcards (aliases: excl=, no=).
+		orb=rashi   Whole-sign Rashi/Aspect match (discards degree cutoff, lists exact separation per hit).
 
 --------------------------------------------------------------------------------------------------------
 5. MULTI-PLANET EXACT RETURN / RESONANCE SCANNER ('return')
@@ -16106,6 +17164,14 @@ GLOBAL FLAGS (can be placed anywhere in the command):
                           tight <= 12° focal points marked '*').
                         - Passing P3 date/time/[city] checks P3 D1 transits & aspects against all
                           P1-P2 midpoints (works on D1, D9, or both).
+  collision <P2_Y M D H Min S City> <P3_Y M D H Min S City> [<P4_Y M D H Min S [City]> | triad]
+            [D1|D9|both] [aspects] [hits] [orb=<deg>]
+                        3-Chart Natal Triad (P1, P2, P3) + Optional 4th Transit Chart (P4):
+                        - Pairwise overlays (P1-P2, P1-P3, P2-P3) with 3rd-Chart Hit, P4 Hit &
+                          4-Way Lock count; 3-Chart Triple-Lock Midpoints (<= 5° spread);
+                          Combined P1+P2+P3 Rashi & opt-in Drishti Field ('aspects') midpoints.
+                        - Pass 'hits' to filter tables to active hits only; pass 'triad' on 3
+                          charts (without P4) to run 3-chart natal triad mode.
   match <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [M|F M|F]
                         Ashtakoota & directional synastry compatibility
   match_predict <StartY> <EndY> <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [M|F M|F]
@@ -16428,74 +17494,175 @@ int main(int argc, char *argv[]) {
         }
         else if (strcasecmp(cmd.c_str(), "collision") == 0) {
             if (clean_argc >= 10) {
-                // If 9th arg starts with a digit, it's Chart 2 Year -> Synastry mode!
+                // If 9th arg starts with a digit -> Multi-Chart Synastry (2 charts, 2+1 transit, 3-chart triad, or 3+1 transit)
                 if (isdigit(static_cast<unsigned char>(clean_argv[9][0]))) {
-                    if (clean_argc >= 16) {
-                        int m_y = stoi(clean_argv[9]), m_m = stoi(clean_argv[10]), m_d = stoi(clean_argv[11]);
-                        int m_h = stoi(clean_argv[12]), m_min = stoi(clean_argv[13]), m_s = stoi(clean_argv[14]);
-                        string m_city = clean_argv[15];
+                    bool req_d1 = false, req_d9 = false;
+                    bool req_p1 = false, req_p2 = false;
+                    bool req_aspects   = false;
+                    bool req_triad     = false;
+                    bool req_hits_only = false;
+                    double hit_orb     = 2.0;
+                    vector<string> col_pos_args;
 
-                        auto it2 = find_if(city_db.begin(), city_db.end(), [&](const City& c) {
-                            return strcasecmp(c.name.c_str(), m_city.c_str()) == 0;
-                        });
-                        if (it2 == city_db.end()) { printf("Error: Person 2 City '%s' not found.\n", m_city.c_str()); return 1; }
-
-                        JyotishaEngine p2_engine(m_y, m_m, m_d, m_h, m_min, m_s, *it2, json_mode, telugu_ui, html_ui, use_savana, use_true_node);
-                        p2_engine.calculate_chart();
-
-                        // Parse optional D1/D9/both + P1/P2 + aspects + orb=<deg> + P3 snapshot or timeframe
-                        bool req_d1 = false, req_d9 = false;
-                        bool req_p1 = false, req_p2 = false;
-                        bool req_aspects = false;
-                        double p3_orb = 2.0;
-                        vector<int> time_nums;
-                        string p3_city = "";
-
-                        for (int i = 16; i < clean_argc; i++) {
-                            string tok = clean_argv[i];
-                            if (strcasecmp(tok.c_str(), "d9") == 0 || strcasecmp(tok.c_str(), "--d9") == 0 ||
-                                strcasecmp(tok.c_str(), "navamsha") == 0 || strcasecmp(tok.c_str(), "navamsa") == 0) {
-                                req_d9 = true;
-                            } else if (strcasecmp(tok.c_str(), "d1") == 0 || strcasecmp(tok.c_str(), "--d1") == 0) {
-                                req_d1 = true;
-                            } else if (strcasecmp(tok.c_str(), "both") == 0 || strcasecmp(tok.c_str(), "d1+d9") == 0 ||
-                                       strcasecmp(tok.c_str(), "all") == 0) {
-                                req_d1 = true; req_d9 = true;
-                            } else if (strcasecmp(tok.c_str(), "p1") == 0 || strcasecmp(tok.c_str(), "--p1") == 0 ||
-                                       strcasecmp(tok.c_str(), "p1->p2") == 0) {
-                                req_p1 = true;
-                            } else if (strcasecmp(tok.c_str(), "p2") == 0 || strcasecmp(tok.c_str(), "--p2") == 0 ||
-                                       strcasecmp(tok.c_str(), "p2->p1") == 0) {
-                                req_p2 = true;
-                            } else if (strcasecmp(tok.c_str(), "aspects") == 0 || strcasecmp(tok.c_str(), "aspect") == 0 ||
-                                       strcasecmp(tok.c_str(), "drishti") == 0) {
-                                req_aspects = true;
-                            } else if (tok.size() > 4 && strncasecmp(tok.c_str(), "orb=", 4) == 0) {
-                                try {
-                                    double v = stod(tok.substr(4));
-                                    if (v > 0.0 && v <= 30.0) p3_orb = v;
-                                } catch (...) {}
-                            } else if (tok.find(':') != string::npos && !tok.empty() && isdigit(static_cast<unsigned char>(tok[0]))) {
-                                int hh = 0, mm = 0, ss = 0;
-                                if (sscanf(tok.c_str(), "%d:%d:%d", &hh, &mm, &ss) >= 2) {
-                                    time_nums.push_back(hh);
-                                    time_nums.push_back(mm);
-                                    time_nums.push_back(ss);
-                                }
-                            } else if (!tok.empty() && isdigit(static_cast<unsigned char>(tok[0]))) {
-                                time_nums.push_back(stoi(tok));
-                            } else if (p3_city.empty()) {
-                                p3_city = tok;
-                            }
+                    // 1. Strip keyword flags anywhere after 'collision'
+                    for (int i = 9; i < clean_argc; i++) {
+                        string tok = clean_argv[i];
+                        if (strcasecmp(tok.c_str(), "d9") == 0 || strcasecmp(tok.c_str(), "--d9") == 0 ||
+                            strcasecmp(tok.c_str(), "navamsha") == 0 || strcasecmp(tok.c_str(), "navamsa") == 0) {
+                            req_d9 = true;
+                        } else if (strcasecmp(tok.c_str(), "d1") == 0 || strcasecmp(tok.c_str(), "--d1") == 0) {
+                            req_d1 = true;
+                        } else if (strcasecmp(tok.c_str(), "both") == 0 || strcasecmp(tok.c_str(), "d1+d9") == 0 ||
+                                   strcasecmp(tok.c_str(), "all") == 0) {
+                            req_d1 = true; req_d9 = true;
+                        } else if (strcasecmp(tok.c_str(), "p1") == 0 || strcasecmp(tok.c_str(), "--p1") == 0 ||
+                                   strcasecmp(tok.c_str(), "p1->p2") == 0) {
+                            req_p1 = true;
+                        } else if (strcasecmp(tok.c_str(), "p2") == 0 || strcasecmp(tok.c_str(), "--p2") == 0 ||
+                                   strcasecmp(tok.c_str(), "p2->p1") == 0) {
+                            req_p2 = true;
+                        } else if (strcasecmp(tok.c_str(), "aspects") == 0 || strcasecmp(tok.c_str(), "aspect") == 0 ||
+                                   strcasecmp(tok.c_str(), "drishti") == 0) {
+                            req_aspects = true;
+                        } else if (strcasecmp(tok.c_str(), "triad") == 0 || strcasecmp(tok.c_str(), "--triad") == 0 ||
+                                   strcasecmp(tok.c_str(), "3chart") == 0) {
+                            req_triad = true;
+                        } else if (strcasecmp(tok.c_str(), "hits") == 0 || strcasecmp(tok.c_str(), "--hits") == 0 ||
+                                   strcasecmp(tok.c_str(), "active") == 0) {
+                            req_hits_only = true;
+                        } else if (tok.size() > 4 && strncasecmp(tok.c_str(), "orb=", 4) == 0) {
+                            try {
+                                double v = stod(tok.substr(4));
+                                if (v > 0.0 && v <= 30.0) hit_orb = v;
+                            } catch (...) {}
+                        } else {
+                            col_pos_args.push_back(tok);
                         }
-                        if (!req_d1 && !req_d9) req_d1 = true; // Default: D1 only
+                    }
+                    if (!req_d1 && !req_d9) req_d1 = true; // Default: D1 only
 
+                    auto is_uint_tok = [](const string& s) {
+                        if (s.empty()) return false;
+                        for (unsigned char c : s) if (!isdigit(c)) return false;
+                        return true;
+                    };
+
+                    auto is_hms_tok = [](const string& s, int& hh, int& mm, int& ss) {
+                        if (s.find(':') == string::npos || s.empty() || !isdigit(static_cast<unsigned char>(s[0]))) return false;
+                        hh = 0; mm = 0; ss = 0;
+                        return (sscanf(s.c_str(), "%d:%d:%d", &hh, &mm, &ss) >= 2);
+                    };
+
+                    struct ChartSpec { int y, m, d, h, min, s; string city; };
+                    vector<ChartSpec> extra_charts;
+                    vector<int> time_nums;
+
+                    // 2. Parse sequential chart blocks: <Y M D H Min S [City]> or <Y M D H:M:S [City]>
+                    size_t pos = 0;
+                    while (pos < col_pos_args.size()) {
+                        int hh = 0, mm = 0, ss = 0;
+                        if (pos + 5 < col_pos_args.size() &&
+                            is_uint_tok(col_pos_args[pos])     && is_uint_tok(col_pos_args[pos + 1]) &&
+                            is_uint_tok(col_pos_args[pos + 2]) && is_uint_tok(col_pos_args[pos + 3]) &&
+                            is_uint_tok(col_pos_args[pos + 4]) && is_uint_tok(col_pos_args[pos + 5])) {
+
+                            ChartSpec sp{
+                                stoi(col_pos_args[pos]),     stoi(col_pos_args[pos + 1]), stoi(col_pos_args[pos + 2]),
+                                stoi(col_pos_args[pos + 3]), stoi(col_pos_args[pos + 4]), stoi(col_pos_args[pos + 5]), ""
+                            };
+                            pos += 6;
+                            if (pos < col_pos_args.size() && !col_pos_args[pos].empty() &&
+                                !isdigit(static_cast<unsigned char>(col_pos_args[pos][0]))) {
+                                sp.city = col_pos_args[pos++];
+                            }
+                            extra_charts.push_back(sp);
+                        } else if (pos + 3 < col_pos_args.size() &&
+                                   is_uint_tok(col_pos_args[pos]) && is_uint_tok(col_pos_args[pos + 1]) &&
+                                   is_uint_tok(col_pos_args[pos + 2]) && is_hms_tok(col_pos_args[pos + 3], hh, mm, ss)) {
+
+                            ChartSpec sp{
+                                stoi(col_pos_args[pos]), stoi(col_pos_args[pos + 1]), stoi(col_pos_args[pos + 2]),
+                                hh, mm, ss, ""
+                            };
+                            pos += 4;
+                            if (pos < col_pos_args.size() && !col_pos_args[pos].empty() &&
+                                !isdigit(static_cast<unsigned char>(col_pos_args[pos][0]))) {
+                                sp.city = col_pos_args[pos++];
+                            }
+                            extra_charts.push_back(sp);
+                        } else if (is_uint_tok(col_pos_args[pos])) {
+                            time_nums.push_back(stoi(col_pos_args[pos++]));
+                        } else {
+                            pos++;
+                        }
+                    }
+
+                    auto resolve_city = [&](const string& cname, const char* label, City& out_city) -> bool {
+                        if (cname.empty()) { out_city = *it; return true; }
+                        auto cit = find_if(city_db.begin(), city_db.end(), [&](const City& c) {
+                            return strcasecmp(c.name.c_str(), cname.c_str()) == 0;
+                        });
+                        if (cit == city_db.end()) {
+                            printf("Error: %s City '%s' not found.\n", label, cname.c_str());
+                            return false;
+                        }
+                        out_city = *cit;
+                        return true;
+                    };
+
+                    if (extra_charts.empty()) {
+                        printf("Error: Synastry collision requires at least Person 2 details.\n");
+                        printf("Usage: collision <Y2 M2 D2 H2 Min2 S2 City2> [Y3 M3 D3 H3 Min3 S3 [City3]] [Y4 M4 D4 H4 Min4 S4 [City4]] [D1|D9|both] [aspects] [triad] [hits] [orb=2]\n");
+                        return 1;
+                    }
+
+                    // Build P2
+                    City c2;
+                    if (!resolve_city(extra_charts[0].city, "Person 2", c2)) return 1;
+                    JyotishaEngine p2_engine(extra_charts[0].y, extra_charts[0].m, extra_charts[0].d,
+                                             extra_charts[0].h, extra_charts[0].min, extra_charts[0].s,
+                                             c2, json_mode, telugu_ui, html_ui, use_savana, use_true_node);
+                    p2_engine.calculate_chart();
+
+                    // =========================================================
+                    // MODE A: 3-CHART TRIAD (P1 + P2 + P3) + OPTIONAL P4 TRANSIT
+                    // Triggered automatically on 4 charts (extra_charts.size() >= 3)
+                    // OR on 3 charts with 'triad' / '3chart' flag
+                    // =========================================================
+                    if (extra_charts.size() >= 3 || (extra_charts.size() == 2 && req_triad)) {
+                        City c3;
+                        if (!resolve_city(extra_charts[1].city, "Person 3", c3)) return 1;
+                        JyotishaEngine p3_engine(extra_charts[1].y, extra_charts[1].m, extra_charts[1].d,
+                                                 extra_charts[1].h, extra_charts[1].min, extra_charts[1].s,
+                                                 c3, json_mode, telugu_ui, html_ui, use_savana, use_true_node);
+                        p3_engine.calculate_chart();
+
+                        auto run_triad = [&](const JyotishaEngine* p4_ptr) {
+                            if (req_d1) calculate_triad_collisions(engine, p2_engine, p3_engine, p4_ptr, 1, hit_orb, req_aspects, req_hits_only);
+                            if (req_d9) calculate_triad_collisions(engine, p2_engine, p3_engine, p4_ptr, 9, hit_orb, req_aspects, req_hits_only);
+                        };
+
+                        if (extra_charts.size() >= 3) {
+                            City c4;
+                            if (!resolve_city(extra_charts[2].city, "Transit (P4)", c4)) return 1;
+                            JyotishaEngine p4_engine(extra_charts[2].y, extra_charts[2].m, extra_charts[2].d,
+                                                     extra_charts[2].h, extra_charts[2].min, extra_charts[2].s,
+                                                     c4, json_mode, telugu_ui, html_ui, use_savana, use_true_node);
+                            p4_engine.calculate_chart();
+                            run_triad(&p4_engine);
+                        } else {
+                            run_triad(nullptr);
+                        }
+                    }
+                    // =========================================================
+                    // MODE B: 2-CHART SYNASTRY (P1 x P2) + OPTIONAL P3 TRANSIT OR TIMEFRAME
+                    // =========================================================
+                    else {
                         int dir_mode = 0; // 0 = Both, 1 = P1 -> P2 only, 2 = P2 -> P1 only
                         if (req_p1 && !req_p2) dir_mode = 1;
                         else if (req_p2 && !req_p1) dir_mode = 2;
 
-                        // If 6 date/time numbers are provided -> P3 Transit Snapshot mode
-                        bool has_p3 = (time_nums.size() >= 6);
+                        bool has_p3 = (extra_charts.size() == 2);
                         int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
                         bool has_timeframe = false;
 
@@ -16524,55 +17691,44 @@ int main(int argc, char *argv[]) {
                         }
 
                         auto run_synastry = [&](const JyotishaEngine* p3_ptr) {
-                            if (req_d1) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 1, dir_mode, p3_ptr, p3_orb, req_aspects);
-                            if (req_d9) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 9, dir_mode, p3_ptr, p3_orb, req_aspects);
+                            if (req_d1) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 1, dir_mode, p3_ptr, hit_orb, req_aspects);
+                            if (req_d9) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 9, dir_mode, p3_ptr, hit_orb, req_aspects);
                         };
-						
+
                         if (has_p3) {
-                            auto it3 = it; // Default to P1 city if P3 city omitted
-                            if (!p3_city.empty()) {
-                                it3 = find_if(city_db.begin(), city_db.end(), [&](const City& c) {
-                                    return strcasecmp(c.name.c_str(), p3_city.c_str()) == 0;
-                                });
-                                if (it3 == city_db.end()) {
-                                    printf("Error: Transit (P3) City '%s' not found.\n", p3_city.c_str());
-                                    return 1;
-                                }
-                            }
-                            JyotishaEngine p3_engine(time_nums[0], time_nums[1], time_nums[2],
-                                                     time_nums[3], time_nums[4], time_nums[5],
-                                                     *it3, json_mode, telugu_ui, html_ui, use_savana, use_true_node);
+                            City c3;
+                            if (!resolve_city(extra_charts[1].city, "Transit (P3)", c3)) return 1;
+                            JyotishaEngine p3_engine(extra_charts[1].y, extra_charts[1].m, extra_charts[1].d,
+                                                     extra_charts[1].h, extra_charts[1].min, extra_charts[1].s,
+                                                     c3, json_mode, telugu_ui, html_ui, use_savana, use_true_node);
                             p3_engine.calculate_chart();
                             run_synastry(&p3_engine);
                         } else {
                             run_synastry(nullptr);
                         }
-                    } else {
-                        printf("Error: Synastry collision requires Person 2 details.\n");
-                        printf("Usage: collision <Y2> <M2> <D2> <H2> <Min2> <S2> <City2> [D1|D9|both] [P1|P2] [aspects] [orb=<deg>] [Timeframe | P3_Y P3_M P3_D P3_H P3_Min P3_S [P3_City]]\n");
                     }
                 }
-				else {
-                    // It's a word (e.g., "sun", "jupiter"), so run the original Single Chart Transit Collision
+                else {
+                    // Single Chart Transit Collision (e.g. "collision sun 2026")
                     string col_planet = clean_argv[9];
                     int v_num = 1;
                     int arg_idx = 10;
-                    
+
                     if (clean_argc > arg_idx && toupper(clean_argv[arg_idx][0]) == 'D') {
                         string v_str = clean_argv[arg_idx++];
                         v_num = stoi(v_str.substr(1));
                     }
-                    
+
                     bool col_year_only = false, col_month_only = false;
                     if (clean_argc == arg_idx + 1) { t_year = stoi(clean_argv[arg_idx]); col_year_only = true; }
                     else if (clean_argc == arg_idx + 2) { t_year = stoi(clean_argv[arg_idx]); t_month = stoi(clean_argv[arg_idx+1]); col_month_only = true; }
                     else if (clean_argc >= arg_idx + 3) { t_year = stoi(clean_argv[arg_idx]); t_month = stoi(clean_argv[arg_idx+1]); t_day = stoi(clean_argv[arg_idx+2]); }
-                    
-                    engine.calculate_collisions(col_planet, t_year, t_month, t_day, col_year_only, col_month_only, v_num); 
+
+                    engine.calculate_collisions(col_planet, t_year, t_month, t_day, col_year_only, col_month_only, v_num);
                 }
             } else print_help_menu();
-            
-            printf("\n"); fflush(stdout); 
+
+            printf("\n"); fflush(stdout);
             return 0;
         }
 		else if (strcasecmp(cmd.c_str(), "daily") == 0) {
@@ -16654,10 +17810,41 @@ int main(int argc, char *argv[]) {
 		else if (strcasecmp(cmd.c_str(), "degree") == 0) {
             bool include_aspects = false;
             bool include_mutual  = false;
+            bool orb_rashi       = false;
             int varga_mode       = 0;    // 0 = D1, 1 = D9 (Navamsha), 2 = RTN (D1 Transit -> D9 Natal)
-            double orb_limit     = -1.0; // -1 = default (exact crossing for single/OR DMS; ±2° for mixed multi-planet)
+            int excl_mask        = 0;    // Bitmask (1 << p_idx) excluding Lagna/planets from "all" wildcards
+            double orb_limit     = -1.0; // -1 = default; -2 = explicit orb=rashi; 0 = exact; >0 = strict orb
             string sort_type     = "time";
             vector<string> deg_pos_args;
+
+            auto resolve_deg_p_alias = [&](string tok) -> int {
+                int idx = engine.get_planet_idx(tok);
+                if (idx >= 0 && idx <= 9) return idx;
+                transform(tok.begin(), tok.end(), tok.begin(), ::tolower);
+                if (tok == "lagna" || tok == "asc" || tok == "ascendant" || tok == "la") return 0;
+                if (tok == "ravi" || tok == "su" || tok == "sun" || tok == "surya") return 1;
+                if (tok == "mo" || tok == "moon" || tok == "chandra" || tok == "soma") return 2;
+                if (tok == "kuja" || tok == "ma" || tok == "mars" || tok == "mangal") return 3;
+                if (tok == "me" || tok == "mercury" || tok == "budha") return 4;
+                if (tok == "brihaspati" || tok == "ju" || tok == "jupiter" || tok == "guru") return 5;
+                if (tok == "ve" || tok == "venus" || tok == "shukra") return 6;
+                if (tok == "sa" || tok == "saturn" || tok == "shani") return 7;
+                if (tok == "ra" || tok == "rahu") return 8;
+                if (tok == "ke" || tok == "ketu") return 9;
+                return -1;
+            };
+
+            auto add_deg_exclusions = [&](const string& csv) {
+                size_t start = 0;
+                while (start < csv.size()) {
+                    size_t comma = csv.find(',', start);
+                    string tok = (comma == string::npos) ? csv.substr(start) : csv.substr(start, comma - start);
+                    int p = resolve_deg_p_alias(tok);
+                    if (p >= 0 && p <= 9) excl_mask |= (1 << p);
+                    if (comma == string::npos) break;
+                    start = comma + 1;
+                }
+            };
 
             // Strip keyword flags first so flag placement never triggers stoi() errors
             for (int k = 9; k < clean_argc; k++) {
@@ -16678,17 +17865,44 @@ int main(int argc, char *argv[]) {
                 } else if (strcasecmp(a.c_str(), "d1") == 0 || strcasecmp(a.c_str(), "--d1") == 0) {
                     varga_mode = 0;
                 } else if (strcasecmp(a.c_str(), "exact") == 0) {
+                    orb_rashi = false;
                     orb_limit = 0.0;
                 } else if (strcasecmp(a.c_str(), "orb") == 0) {
+                    orb_rashi = false;
                     orb_limit = 2.0;
                 } else if (a.size() > 4 && strncasecmp(a.c_str(), "orb=", 4) == 0) {
-                    try {
-                        double v = stod(a.substr(4));
-                        if (v >= 0.0 && v <= 30.0) orb_limit = v;
-                    } catch (...) {}
+                    string val = a.substr(4);
+                    if (strcasecmp(val.c_str(), "rashi") == 0 || strcasecmp(val.c_str(), "sign") == 0 ||
+                        strcasecmp(val.c_str(), "whole") == 0 || strcasecmp(val.c_str(), "full") == 0) {
+                        orb_rashi = true;
+                        orb_limit = -2.0;
+                    } else {
+                        try {
+                            size_t used = 0;
+                            double v = stod(val, &used);
+                            if (used != val.size() || v < 0.0 || v > 30.0) {
+                                printf("Error: Invalid orb value '%s'. Use orb=<0..30> (e.g. orb=2, orb=30) or orb=rashi.\n", val.c_str());
+                                return 1;
+                            }
+                            orb_rashi = false;
+                            orb_limit = v;
+                        } catch (...) {
+                            printf("Error: Invalid orb value '%s'. Use orb=<0..30> (e.g. orb=2, orb=30) or orb=rashi.\n", val.c_str());
+                            return 1;
+                        }
+                    }
+                } else if (a.size() > 8 && strncasecmp(a.c_str(), "exclude=", 8) == 0) {
+                    add_deg_exclusions(a.substr(8));
+                } else if (a.size() > 5 && strncasecmp(a.c_str(), "excl=", 5) == 0) {
+                    add_deg_exclusions(a.substr(5));
+                } else if (a.size() > 3 && strncasecmp(a.c_str(), "no=", 3) == 0) {
+                    add_deg_exclusions(a.substr(3));
+                } else if (a.size() > 1 && a[0] == '-' && resolve_deg_p_alias(a.substr(1)) != -1) {
+                    int p = resolve_deg_p_alias(a.substr(1));
+                    excl_mask |= (1 << p);
                 } else if (strcasecmp(a.c_str(), "sort=planet") == 0) {
                     sort_type = "planet";
-                } else if (strcasecmp(a.c_str(), "sort=time") == 0) {
+                } else if (strcasecmp(a.c_str(), "sort=time") == 0 || strcasecmp(a.c_str(), "sort=sep") == 0 || strcasecmp(a.c_str(), "sort=orb") == 0) {
                     sort_type = "time";
                 } else {
                     deg_pos_args.push_back(a);
@@ -16710,6 +17924,12 @@ int main(int argc, char *argv[]) {
                     return is_uint(tok.substr(0, dash)) && is_uint(tok.substr(dash + 1));
                 }
                 return false;
+            };
+
+            auto is_valid_source_planet = [&](const string& tok) -> bool {
+                if (strcasecmp(tok.c_str(), "all") == 0) return true;
+                int pi = engine.get_planet_idx(tok);
+                return (pi >= 0 && pi <= 9);
             };
 
             auto is_valid_target_list = [&](const string& tok) -> bool {
@@ -16750,33 +17970,63 @@ int main(int argc, char *argv[]) {
                 return false;
             };
 
-            // Parses [Y | Y M | Y M D | Y1 Y2 | Y1-Y2] starting at vec[pos]
-            auto parse_tf_from = [&](const vector<string>& vec, size_t pos, int& out_sy, int& out_sm, int& out_sd, int& out_ey) -> bool {
-                out_sy = 0; out_sm = 0; out_sd = 0; out_ey = 0;
+            struct DegTimeframe {
+                int sy = 0, sm = 0, sd = 0, ey = 0;
+                int sh = -1, smin = 0, ssec = 0;
+                bool has_time = false;
+            };
+
+            // Parses [Y | Y M | Y M D [H M [S] | H:M[:S]] | Y1 Y2 | Y1-Y2] starting at vec[pos]
+            auto parse_tf_from = [&](const vector<string>& vec, size_t pos, DegTimeframe& tf) -> bool {
+                tf = DegTimeframe{};
                 if (pos >= vec.size()) return false;
                 const string& t1 = vec[pos];
                 size_t dash = t1.find('-');
                 if (dash != string::npos && dash > 0 && dash + 1 < t1.size() &&
                     is_uint(t1.substr(0, dash)) && is_uint(t1.substr(dash + 1))) {
-                    out_sy = stoi(t1.substr(0, dash));
-                    out_ey = stoi(t1.substr(dash + 1));
-                    if (out_ey < out_sy) std::swap(out_sy, out_ey);
+                    tf.sy = stoi(t1.substr(0, dash));
+                    tf.ey = stoi(t1.substr(dash + 1));
+                    if (tf.ey < tf.sy) std::swap(tf.sy, tf.ey);
                     return true;
                 }
                 if (is_uint(t1)) {
-                    out_sy = stoi(t1);
+                    tf.sy = stoi(t1);
                     if (pos + 1 < vec.size() && is_uint(vec[pos + 1])) {
                         int val2 = stoi(vec[pos + 1]);
                         if (val2 >= 1 && val2 <= 12) {
-                            out_sm = val2;
+                            tf.sm = val2;
                             if (pos + 2 < vec.size() && is_uint(vec[pos + 2])) {
-                                out_sd = stoi(vec[pos + 2]);
+                                int val3 = stoi(vec[pos + 2]);
+                                if (val3 >= 1 && val3 <= 31) {
+                                    tf.sd = val3;
+                                    if (pos + 3 < vec.size()) {
+                                        const string& t4 = vec[pos + 3];
+                                        if (t4.find(':') != string::npos && !t4.empty() && isdigit(static_cast<unsigned char>(t4[0]))) {
+                                            int hh = 0, mm = 0, ss = 0;
+                                            if (sscanf(t4.c_str(), "%d:%d:%d", &hh, &mm, &ss) >= 2 &&
+                                                hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59 && ss >= 0 && ss <= 59) {
+                                                tf.sh = hh; tf.smin = mm; tf.ssec = ss; tf.has_time = true;
+                                            }
+                                        } else if (pos + 4 < vec.size() && is_uint(t4) && is_uint(vec[pos + 4])) {
+                                            int hh = stoi(t4);
+                                            int mm = stoi(vec[pos + 4]);
+                                            if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+                                                int ss = 0;
+                                                if (pos + 5 < vec.size() && is_uint(vec[pos + 5])) {
+                                                    int sv = stoi(vec[pos + 5]);
+                                                    if (sv >= 0 && sv <= 59) ss = sv;
+                                                }
+                                                tf.sh = hh; tf.smin = mm; tf.ssec = ss; tf.has_time = true;
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         } else {
-                            out_ey = val2;
+                            tf.ey = val2;
                         }
                     }
-                    if (out_ey > 0 && out_ey < out_sy) std::swap(out_sy, out_ey);
+                    if (tf.ey > 0 && tf.ey < tf.sy) std::swap(tf.sy, tf.ey);
                     return true;
                 }
                 return false;
@@ -16809,7 +18059,7 @@ int main(int argc, char *argv[]) {
                 if (raw_norm[i] == "," && !norm_args.empty() && i + 1 < raw_norm.size() &&
                     is_valid_target_list(norm_args.back()) && is_valid_target_list(raw_norm[i + 1])) {
                     bool starts_new_clause =
-                        (strcasecmp(raw_norm[i + 1].c_str(), "all") == 0 || engine.get_planet_idx(raw_norm[i + 1]) != -1) &&
+                        is_valid_source_planet(raw_norm[i + 1]) &&
                         (i + 2 < raw_norm.size()) && is_valid_target_list(raw_norm[i + 2]);
                     if (!starts_new_clause) {
                         norm_args.back() += "," + raw_norm[i + 1];
@@ -16836,20 +18086,21 @@ int main(int argc, char *argv[]) {
             if (!cur_clause.empty()) or_clauses.push_back(cur_clause);
 
             auto parse_targets_from = [&](const vector<string>& vec, vector<MixedDegTarget>& out_targets,
-                                          bool& out_has_dms, bool& out_has_or, size_t& out_idx) {
+                                          bool& out_has_dms, bool& out_has_or, bool& out_has_all, size_t& out_idx) {
                 out_targets.clear();
                 out_has_dms = false;
                 out_has_or  = false;
+                out_has_all = false;
                 out_idx     = 0;
 
                 while (out_idx + 1 < vec.size() &&
                        !is_uint(vec[out_idx]) && !is_uint(vec[out_idx + 1]) &&
-                       strcasecmp(vec[out_idx].c_str(), "all") != 0 &&
-                       engine.get_planet_idx(vec[out_idx]) != -1 &&
+                       is_valid_source_planet(vec[out_idx]) &&
                        is_valid_target_list(vec[out_idx + 1])) {
 
                     string p_tok = vec[out_idx];
                     string t_tok = vec[out_idx + 1];
+                    if (strcasecmp(p_tok.c_str(), "all") == 0) out_has_all = true;
                     if (t_tok.find(',') != string::npos) out_has_or = true;
 
                     if (is_all_rashis_list(t_tok) && out_idx + 2 < vec.size() && is_uint(vec[out_idx + 2])) {
@@ -16883,7 +18134,7 @@ int main(int argc, char *argv[]) {
             if (or_clauses.size() >= 2) {
                 vector<JyotishaEngine::ExactDegItem> exact_items;
                 bool all_exact_dms = true;
-                int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
+                DegTimeframe tf;
 
                 for (size_t ci = 0; ci < or_clauses.size(); ci++) {
                     const auto& cl = or_clauses[ci];
@@ -16905,7 +18156,7 @@ int main(int argc, char *argv[]) {
                     }
 
                     if (p < cl.size()) {
-                        if (ci + 1 == or_clauses.size() && parse_tf_from(cl, p, s_year, s_month, s_day, e_year)) {
+                        if (ci + 1 == or_clauses.size() && parse_tf_from(cl, p, tf)) {
                             // Trailing timeframe parsed cleanly
                         } else {
                             all_exact_dms = false;
@@ -16923,8 +18174,8 @@ int main(int argc, char *argv[]) {
                     }
                 }
 
-                if (all_exact_dms && !exact_items.empty() && orb_limit <= 0.0) {
-                    engine.search_exact_degree_or(exact_items, s_year, s_month, s_day, e_year, include_aspects, is_d9_transit);
+                if (all_exact_dms && !exact_items.empty() && !orb_rashi && !tf.has_time && orb_limit <= 0.0) {
+                    engine.search_exact_degree_or(exact_items, tf.sy, tf.sm, tf.sd, tf.ey, include_aspects, is_d9_transit, excl_mask);
                     printf("\n"); fflush(stdout);
                     return 0;
                 }
@@ -16932,19 +18183,21 @@ int main(int argc, char *argv[]) {
                 vector<vector<MixedDegTarget>> branch_targets;
                 bool any_dms = false;
                 bool any_slow = false;
+                bool any_all = false;
                 bool parsed_tf = false;
-                s_year = 0; s_month = 0; s_day = 0; e_year = 0;
+                tf = DegTimeframe{};
 
                 for (size_t ci = 0; ci < or_clauses.size(); ci++) {
                     vector<MixedDegTarget> bt;
-                    bool b_dms = false, b_or = false;
+                    bool b_dms = false, b_or = false, b_all = false;
                     size_t b_idx = 0;
-                    parse_targets_from(or_clauses[ci], bt, b_dms, b_or, b_idx);
+                    parse_targets_from(or_clauses[ci], bt, b_dms, b_or, b_all, b_idx);
                     if (bt.empty()) { branch_targets.clear(); break; }
                     if (b_dms) any_dms = true;
+                    if (b_all) any_all = true;
                     if (has_slow_graha(bt)) any_slow = true;
                     if (ci + 1 == or_clauses.size() && b_idx < or_clauses[ci].size()) {
-                        parsed_tf = parse_tf_from(or_clauses[ci], b_idx, s_year, s_month, s_day, e_year);
+                        parsed_tf = parse_tf_from(or_clauses[ci], b_idx, tf);
                     }
                     branch_targets.push_back(bt);
                 }
@@ -16954,9 +18207,9 @@ int main(int argc, char *argv[]) {
                     tm* now_tm = localtime(&now_t);
                     bool is_lifespan = false;
                     if (!parsed_tf) {
-                        bool use_life = any_dms && (!is_d9_transit || any_slow);
-                        s_year = use_life ? year : (now_tm->tm_year + 1900);
-                        e_year = use_life ? (year + 120) : 0;
+                        bool use_life = any_dms && !any_all && (!is_d9_transit || any_slow);
+                        tf.sy = use_life ? year : (now_tm->tm_year + 1900);
+                        tf.ey = use_life ? (year + 120) : 0;
                         is_lifespan = use_life;
                     }
 
@@ -16975,13 +18228,15 @@ int main(int argc, char *argv[]) {
                         for (size_t bi = 1; bi < branch_targets.size(); bi++) {
                             merged.target_str += "," + branch_targets[bi][0].target_str;
                         }
-                        search_mixed_degree_overlap(engine, {merged}, s_year, e_year, s_month,
-                                                    is_lifespan, include_aspects, include_mutual, orb_limit, varga_mode, s_day);
+                        search_mixed_degree_overlap(engine, {merged}, tf.sy, tf.ey, tf.sm,
+                                                    is_lifespan, include_aspects, include_mutual, orb_limit, varga_mode,
+                                                    tf.sd, excl_mask, sort_type, tf.sh, tf.smin, tf.ssec);
                     } else {
                         for (size_t bi = 0; bi < branch_targets.size(); bi++) {
                             if (!html_ui) printf("\n>>> OR BRANCH %zu of %zu <<<\n", bi + 1, branch_targets.size());
-                            search_mixed_degree_overlap(engine, branch_targets[bi], s_year, e_year, s_month,
-                                                        is_lifespan, include_aspects, include_mutual, orb_limit, varga_mode, s_day);
+                            search_mixed_degree_overlap(engine, branch_targets[bi], tf.sy, tf.ey, tf.sm,
+                                                        is_lifespan, include_aspects, include_mutual, orb_limit, varga_mode,
+                                                        tf.sd, excl_mask, sort_type, tf.sh, tf.smin, tf.ssec);
                         }
                     }
                     printf("\n"); fflush(stdout);
@@ -16993,7 +18248,7 @@ int main(int argc, char *argv[]) {
             if (!or_clauses.empty()) deg_pos_args = or_clauses[0];
 
             // 1. DUAL EXACT DEGREE SEARCH (2-planet DMS + Year / Month / Year Range, no orb/aspects override)
-            if (!include_aspects && orb_limit < 0.0 && deg_pos_args.size() >= 11 &&
+            if (!include_aspects && !orb_rashi && orb_limit < 0.0 && deg_pos_args.size() >= 11 &&
                 engine.get_planet_idx(deg_pos_args[0]) != -1 &&
                 engine.get_rashi_idx(deg_pos_args[1]) != -1 &&
                 is_uint(deg_pos_args[2]) && is_uint(deg_pos_args[3]) && is_uint(deg_pos_args[4]) &&
@@ -17008,27 +18263,28 @@ int main(int argc, char *argv[]) {
                 string p2 = deg_pos_args[5], s2 = deg_pos_args[6];
                 int d2 = stoi(deg_pos_args[7]), m2 = stoi(deg_pos_args[8]), sec2 = stoi(deg_pos_args[9]);
 
-                int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
-                parse_tf_from(deg_pos_args, 10, s_year, s_month, s_day, e_year);
+                DegTimeframe tf;
+                parse_tf_from(deg_pos_args, 10, tf);
 
-                engine.search_dual_exact_degree(p1, s1, d1, m1, sec1, p2, s2, d2, m2, sec2, s_year, s_month, e_year, is_d9_transit);
+                engine.search_dual_exact_degree(p1, s1, d1, m1, sec1, p2, s2, d2, m2, sec2, tf.sy, tf.sm, tf.ey, is_d9_transit);
                 printf("\n"); fflush(stdout);
                 return 0;
             }
 
-            // 2. MULTI-TARGET (2, 3, OR N) & COMMA-SEPARATED OR-TARGET OVERLAP SEARCH
+            // 2. MULTI-TARGET (2, 3, OR N) & COMMA-SEPARATED OR-TARGET OVERLAP SEARCH (supports 'all', exclude=, & exact time)
             vector<MixedDegTarget> mixed_targets;
             bool has_dms_target = false;
             bool has_or_target  = false;
+            bool has_all_target = false;
             size_t idx = 0;
-            parse_targets_from(deg_pos_args, mixed_targets, has_dms_target, has_or_target, idx);
+            parse_targets_from(deg_pos_args, mixed_targets, has_dms_target, has_or_target, has_all_target, idx);
 
             if (mixed_targets.size() >= 2 || (mixed_targets.size() == 1 && has_or_target)) {
-                int tf_sy = 0, tf_sm = 0, tf_sd = 0, tf_ey = 0;
-                bool got_tf = parse_tf_from(deg_pos_args, idx, tf_sy, tf_sm, tf_sd, tf_ey);
+                DegTimeframe tf;
+                bool got_tf = parse_tf_from(deg_pos_args, idx, tf);
 
-                // Shorthand exact DMS OR (e.g. "degree shani simha,mithuna 10 54 42 [aspects] [d9]") without explicit orb>0
-                if (mixed_targets.size() == 1 && has_or_target && has_dms_target && orb_limit <= 0.0) {
+                // Shorthand exact DMS OR without explicit orb>0/orb=rashi/exact time
+                if (mixed_targets.size() == 1 && has_or_target && has_dms_target && !orb_rashi && !tf.has_time && orb_limit <= 0.0) {
                     vector<JyotishaEngine::ExactDegItem> exact_items;
                     const auto& mt = mixed_targets[0];
                     size_t sp = 0;
@@ -17039,41 +18295,35 @@ int main(int argc, char *argv[]) {
                         if (cm == string::npos) break;
                         sp = cm + 1;
                     }
-                    engine.search_exact_degree_or(exact_items, tf_sy, tf_sm, tf_sd, tf_ey, include_aspects, is_d9_transit);
+                    engine.search_exact_degree_or(exact_items, tf.sy, tf.sm, tf.sd, tf.ey, include_aspects, is_d9_transit, excl_mask);
                     printf("\n"); fflush(stdout);
                     return 0;
                 }
 
                 time_t now_t = time(nullptr);
                 tm* now_tm = localtime(&now_t);
-                bool use_life = has_dms_target && (!is_d9_transit || has_slow_graha(mixed_targets));
-                int s_year  = use_life ? year : (now_tm->tm_year + 1900);
-                int e_year  = use_life ? (year + 120) : 0;
-                int s_month = 0;
-                int s_day   = 0;
-                bool is_lifespan = use_life;
-
-                if (got_tf) {
-                    s_year  = tf_sy;
-                    s_month = tf_sm;
-                    s_day   = tf_sd;
-                    e_year  = tf_ey;
-                    is_lifespan = false;
+                bool use_life = has_dms_target && !has_all_target && (!is_d9_transit || has_slow_graha(mixed_targets));
+                bool is_lifespan = false;
+                if (!got_tf) {
+                    tf.sy = use_life ? year : (now_tm->tm_year + 1900);
+                    tf.ey = use_life ? (year + 120) : 0;
+                    is_lifespan = use_life;
                 }
 
-                if (has_dms_target || has_or_target || varga_mode != 0) {
-                    search_mixed_degree_overlap(engine, mixed_targets, s_year, e_year, s_month,
-                                                is_lifespan, include_aspects, include_mutual, orb_limit, varga_mode, s_day);
+                if (has_dms_target || has_or_target || has_all_target || varga_mode != 0 || orb_rashi || tf.has_time) {
+                    search_mixed_degree_overlap(engine, mixed_targets, tf.sy, tf.ey, tf.sm,
+                                                is_lifespan, include_aspects, include_mutual, orb_limit, varga_mode,
+                                                tf.sd, excl_mask, sort_type, tf.sh, tf.smin, tf.ssec);
                 } else {
                     vector<pair<string, string>> overlap_targets;
                     for (const auto& mt : mixed_targets) overlap_targets.push_back({mt.planet_str, mt.target_str});
-                    engine.search_multi_rashi_overlap(overlap_targets, s_year, s_month, include_aspects, include_mutual, orb_limit, e_year);
+                    engine.search_multi_rashi_overlap(overlap_targets, tf.sy, tf.sm, include_aspects, include_mutual, orb_limit, tf.ey);
                 }
                 printf("\n"); fflush(stdout);
                 return 0;
             }
 
-            // 3. SINGLE DEGREE CATCHES (D1, D9, RTN + Single-year, month, day, Y1 Y2 / Y1-Y2 ranges, + aspects & orb)
+            // 3. SINGLE DEGREE CATCHES (Whole-sign default for Natal targets; D1/D9/RTN, Y1-Y2, Exact Time, orb=<d>/orb=rashi & exclude=)
             if (deg_pos_args.size() >= 2) {
                 string arg1 = deg_pos_args[0];
                 string arg2 = deg_pos_args[1];
@@ -17095,7 +18345,7 @@ int main(int argc, char *argv[]) {
                 const string ALL_NATAL_CSV = "Lagna,Surya,Chandra,Mangal,Budha,Guru,Shukra,Shani,Rahu,Ketu";
 
                 auto try_parse_dms_and_tf = [&](size_t start_pos, int& d_out, int& m_out, int& s_out,
-                                                int& sy, int& sm, int& sd, int& ey) -> bool {
+                                                DegTimeframe& tf) -> bool {
                     if (start_pos >= deg_pos_args.size() || !is_uint(deg_pos_args[start_pos])) return false;
                     int dv = stoi(deg_pos_args[start_pos]);
                     if (dv < 0 || dv >= 30) return false;
@@ -17107,63 +18357,66 @@ int main(int argc, char *argv[]) {
                             s_out = stoi(deg_pos_args[p++]);
                         }
                     }
-                    parse_tf_from(deg_pos_args, p, sy, sm, sd, ey);
+                    parse_tf_from(deg_pos_args, p, tf);
                     return true;
                 };
 
                 if (is_all_arg2) {
-                    int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
-                    parse_tf_from(deg_pos_args, k_start, s_year, s_month, s_day, e_year);
-                    if (varga_mode != 0) {
-                        int sy = (s_year > 0) ? s_year : cur_yr;
-                        if (is_all_arg1) {
-                            for (int pi = 1; pi <= 9; pi++) {
-                                search_mixed_degree_overlap(engine, {{p_names_full[pi], ALL_NATAL_CSV, false, 0, 0, 0}},
-                                                            sy, e_year, s_month, false, include_aspects, include_mutual, orb_limit, varga_mode, s_day);
-                            }
-                        } else if (src_p_idx >= 1 && src_p_idx <= 9) {
-                            search_mixed_degree_overlap(engine, {{arg1, ALL_NATAL_CSV, false, 0, 0, 0}},
-                                                        sy, e_year, s_month, false, include_aspects, include_mutual, orb_limit, varga_mode, s_day);
+                    DegTimeframe tf;
+                    parse_tf_from(deg_pos_args, k_start, tf);
+                    if (varga_mode != 0 || orb_rashi || orb_limit >= 0.0 || tf.has_time || (is_all_arg1 && excl_mask != 0)) {
+                        int sy = (tf.sy > 0) ? tf.sy : cur_yr;
+                        if (is_all_arg1 || (src_p_idx >= 1 && src_p_idx <= 9) || (src_p_idx == 0 && tf.has_time)) {
+                            search_mixed_degree_overlap(engine, {{is_all_arg1 ? "all" : arg1, ALL_NATAL_CSV, false, 0, 0, 0}},
+                                                        sy, tf.ey, tf.sm, false, include_aspects, include_mutual, orb_limit, varga_mode,
+                                                        tf.sd, excl_mask, sort_type, tf.sh, tf.smin, tf.ssec);
                         } else {
-                            printf("Error: Planet '%s' is not valid for D9/RTN transit scan.\n", arg1.c_str());
+                            printf("Error: Planet '%s' is not valid for transit scan.\n", arg1.c_str());
                         }
-                    } else if (e_year > 0) {
-                        for (int yr = s_year; yr <= e_year; yr++) {
+                    } else if (tf.ey > 0) {
+                        for (int yr = tf.sy; yr <= tf.ey; yr++) {
                             engine.search_planet_all_natal_hits(arg1, yr, 0, 0, include_aspects, sort_type);
                         }
                     } else {
-                        engine.search_planet_all_natal_hits(arg1, s_year, s_month, s_day, include_aspects, sort_type);
+                        engine.search_planet_all_natal_hits(arg1, tf.sy, tf.sm, tf.sd, include_aspects, sort_type);
                     }
                 }
                 else if (is_all_arg1) {
                     int s_deg = 0, s_min = 0, s_sec = 0;
-                    int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
+                    DegTimeframe tf;
 
-                    if (tgt_s_idx != -1 && try_parse_dms_and_tf(k_start, s_deg, s_min, s_sec, s_year, s_month, s_day, e_year)) {
-                        engine.search_exact_degree("all", target_arg, s_deg, s_min, s_sec, s_year, s_month, s_day, e_year, include_aspects, is_d9_transit);
+                    if (tgt_s_idx != -1 && try_parse_dms_and_tf(k_start, s_deg, s_min, s_sec, tf)) {
+                        if (orb_rashi || orb_limit > 0.0 || tf.has_time) {
+                            int sy = (tf.sy > 0) ? tf.sy : cur_yr;
+                            search_mixed_degree_overlap(engine, {{"all", target_arg, true, s_deg, s_min, s_sec}},
+                                                        sy, tf.ey, tf.sm, false, include_aspects, include_mutual, orb_limit, varga_mode,
+                                                        tf.sd, excl_mask, sort_type, tf.sh, tf.smin, tf.ssec);
+                        } else {
+                            engine.search_exact_degree("all", target_arg, s_deg, s_min, s_sec, tf.sy, tf.sm, tf.sd, tf.ey, include_aspects, is_d9_transit, excl_mask);
+                        }
                     } else {
-                        parse_tf_from(deg_pos_args, k_start, s_year, s_month, s_day, e_year);
-                        if (varga_mode != 0 && (tgt_p_idx != -1 || tgt_s_idx != -1)) {
-                            int sy = (s_year > 0) ? s_year : cur_yr;
-                            for (int pi = 1; pi <= 9; pi++) {
-                                search_mixed_degree_overlap(engine, {{p_names_full[pi], target_arg, false, 0, 0, 0}},
-                                                            sy, e_year, s_month, false, include_aspects, include_mutual, orb_limit, varga_mode, s_day);
-                            }
+                        parse_tf_from(deg_pos_args, k_start, tf);
+                        if ((tgt_p_idx >= 0 && tgt_p_idx <= 9) ||
+                            ((varga_mode != 0 || excl_mask != 0 || orb_rashi || orb_limit >= 0.0 || tf.has_time) && tgt_s_idx != -1)) {
+                            int sy = (tf.sy > 0) ? tf.sy : cur_yr;
+                            search_mixed_degree_overlap(engine, {{"all", target_arg, false, 0, 0, 0}},
+                                                        sy, tf.ey, tf.sm, false, include_aspects, include_mutual, orb_limit, varga_mode,
+                                                        tf.sd, excl_mask, sort_type, tf.sh, tf.smin, tf.ssec);
                         } else if (tgt_p_idx != -1) {
-                            if (e_year > 0) {
-                                for (int yr = s_year; yr <= e_year; yr++) {
+                            if (tf.ey > 0) {
+                                for (int yr = tf.sy; yr <= tf.ey; yr++) {
                                     engine.search_planet_conjunct_planet("all", target_arg, yr, 0, 0, include_aspects, sort_type);
                                 }
                             } else {
-                                engine.search_planet_conjunct_planet("all", target_arg, s_year, s_month, s_day, include_aspects, sort_type);
+                                engine.search_planet_conjunct_planet("all", target_arg, tf.sy, tf.sm, tf.sd, include_aspects, sort_type);
                             }
                         } else if (tgt_s_idx != -1) {
-                            if (e_year > 0) {
-                                for (int yr = s_year; yr <= e_year; yr++) {
+                            if (tf.ey > 0) {
+                                for (int yr = tf.sy; yr <= tf.ey; yr++) {
                                     engine.search_planet_transit_rashi("all", target_arg, yr, 0, 0, include_aspects, sort_type);
                                 }
                             } else {
-                                engine.search_planet_transit_rashi("all", target_arg, s_year, s_month, s_day, include_aspects, sort_type);
+                                engine.search_planet_transit_rashi("all", target_arg, tf.sy, tf.sm, tf.sd, include_aspects, sort_type);
                             }
                         } else {
                             printf("Error: Target '%s' is not a recognized planet or sign.\n", target_arg.c_str());
@@ -17171,46 +18424,54 @@ int main(int argc, char *argv[]) {
                     }
                 }
                 else if (tgt_p_idx != -1) {
-                    int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
-                    parse_tf_from(deg_pos_args, k_start, s_year, s_month, s_day, e_year);
-                    if (varga_mode != 0 && src_p_idx >= 1 && src_p_idx <= 9) {
-                        int sy = (s_year > 0) ? s_year : cur_yr;
+                    DegTimeframe tf;
+                    parse_tf_from(deg_pos_args, k_start, tf);
+                    if (((src_p_idx >= 1 && src_p_idx <= 9) || (src_p_idx == 0 && tf.has_time)) && tgt_p_idx >= 0 && tgt_p_idx <= 9) {
+                        bool is_life = (tf.sy == 0) && !is_d9_transit &&
+                                       (src_p_idx == 5 || src_p_idx == 7 || src_p_idx == 8 || src_p_idx == 9);
+                        int sy = (tf.sy > 0) ? tf.sy : (is_life ? year : cur_yr);
+                        int ey = (tf.sy > 0) ? tf.ey : (is_life ? (year + 120) : 0);
                         search_mixed_degree_overlap(engine, {{arg1, target_arg, false, 0, 0, 0}},
-                                                    sy, e_year, s_month, false, include_aspects, include_mutual, orb_limit, varga_mode, s_day);
-                    } else if (e_year > 0) {
-                        for (int yr = s_year; yr <= e_year; yr++) {
+                                                    sy, ey, tf.sm, is_life, include_aspects, include_mutual, orb_limit, varga_mode,
+                                                    tf.sd, excl_mask, sort_type, tf.sh, tf.smin, tf.ssec);
+                    } else if (tf.ey > 0) {
+                        for (int yr = tf.sy; yr <= tf.ey; yr++) {
                             engine.search_planet_conjunct_planet(arg1, target_arg, yr, 0, 0, include_aspects, sort_type);
                         }
                     } else {
-                        engine.search_planet_conjunct_planet(arg1, target_arg, s_year, s_month, s_day, include_aspects, sort_type);
+                        engine.search_planet_conjunct_planet(arg1, target_arg, tf.sy, tf.sm, tf.sd, include_aspects, sort_type);
                     }
                 }
                 else if (tgt_s_idx != -1) {
                     int s_deg = 0, s_min = 0, s_sec = 0;
-                    int s_year = 0, s_month = 0, s_day = 0, e_year = 0;
+                    DegTimeframe tf;
 
-                    if (try_parse_dms_and_tf(k_start, s_deg, s_min, s_sec, s_year, s_month, s_day, e_year)) {
-                        if (orb_limit > 0.0 && src_p_idx >= 1 && src_p_idx <= 9) {
-                            bool is_life = (s_year == 0) && (!is_d9_transit || src_p_idx == 5 || src_p_idx == 7 || src_p_idx == 8 || src_p_idx == 9);
-                            int sy = (s_year > 0) ? s_year : (is_life ? year : cur_yr);
-                            int ey = (s_year > 0) ? e_year : (is_life ? (year + 120) : 0);
+                    if (try_parse_dms_and_tf(k_start, s_deg, s_min, s_sec, tf)) {
+                        if ((orb_rashi || orb_limit > 0.0 || tf.has_time) &&
+                            ((src_p_idx >= 1 && src_p_idx <= 9) || (src_p_idx == 0 && tf.has_time))) {
+                            bool is_life = (tf.sy == 0) && (!is_d9_transit || src_p_idx == 5 || src_p_idx == 7 || src_p_idx == 8 || src_p_idx == 9);
+                            int sy = (tf.sy > 0) ? tf.sy : (is_life ? year : cur_yr);
+                            int ey = (tf.sy > 0) ? tf.ey : (is_life ? (year + 120) : 0);
                             search_mixed_degree_overlap(engine, {{arg1, target_arg, true, s_deg, s_min, s_sec}},
-                                                        sy, ey, s_month, is_life, include_aspects, include_mutual, orb_limit, varga_mode, s_day);
+                                                        sy, ey, tf.sm, is_life, include_aspects, include_mutual, orb_limit, varga_mode,
+                                                        tf.sd, excl_mask, sort_type, tf.sh, tf.smin, tf.ssec);
                         } else {
-                            engine.search_exact_degree(arg1, target_arg, s_deg, s_min, s_sec, s_year, s_month, s_day, e_year, include_aspects, is_d9_transit);
+                            engine.search_exact_degree(arg1, target_arg, s_deg, s_min, s_sec, tf.sy, tf.sm, tf.sd, tf.ey, include_aspects, is_d9_transit, excl_mask);
                         }
                     } else {
-                        parse_tf_from(deg_pos_args, k_start, s_year, s_month, s_day, e_year);
-                        if ((varga_mode != 0 || e_year > 0) && src_p_idx >= 1 && src_p_idx <= 9) {
-                            int sy = (s_year > 0) ? s_year : cur_yr;
+                        parse_tf_from(deg_pos_args, k_start, tf);
+                        if ((varga_mode != 0 || orb_rashi || tf.has_time || tf.ey > 0) &&
+                            ((src_p_idx >= 1 && src_p_idx <= 9) || (src_p_idx == 0 && tf.has_time))) {
+                            int sy = (tf.sy > 0) ? tf.sy : cur_yr;
                             search_mixed_degree_overlap(engine, {{arg1, target_arg, false, 0, 0, 0}},
-                                                        sy, e_year, s_month, false, include_aspects, include_mutual, orb_limit, varga_mode, s_day);
-                        } else if (e_year > 0) {
-                            for (int yr = s_year; yr <= e_year; yr++) {
+                                                        sy, tf.ey, tf.sm, false, include_aspects, include_mutual, orb_limit, varga_mode,
+                                                        tf.sd, excl_mask, sort_type, tf.sh, tf.smin, tf.ssec);
+                        } else if (tf.ey > 0) {
+                            for (int yr = tf.sy; yr <= tf.ey; yr++) {
                                 engine.search_planet_transit_rashi(arg1, target_arg, yr, 0, 0, include_aspects, sort_type);
                             }
                         } else {
-                            engine.search_planet_transit_rashi(arg1, target_arg, s_year, s_month, s_day, include_aspects, sort_type);
+                            engine.search_planet_transit_rashi(arg1, target_arg, tf.sy, tf.sm, tf.sd, include_aspects, sort_type);
                         }
                     }
                 }

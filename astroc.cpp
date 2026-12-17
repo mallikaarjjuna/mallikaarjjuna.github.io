@@ -12853,7 +12853,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                                    int s_year, int s_month, int s_day, int e_year,
                                    bool has_timeframe, int varga_num = 1, int dir_mode = 0,
                                    const JyotishaEngine* p3 = nullptr, double p3_orb = 2.0,
-                                   bool show_drishti_field = false) {
+                                   bool show_drishti_field = false, bool hits_only = false) {
     bool html = p1.html_mode;
     bool te = p1.telugu_mode;
     const int IDX_VTX = 10;
@@ -12865,6 +12865,8 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     string v_tag_te = is_d9 ? "D9 నవాంశ" : "D1 రాశి";
     string dir_tag_en = (dir_mode == 1) ? "P1 -> P2 ONLY" : ((dir_mode == 2) ? "P2 -> P1 ONLY" : "FULL RASHI MATCH ASPECTS");
     string dir_tag_te = (dir_mode == 1) ? "P1 -> P2 మాత్రమే" : ((dir_mode == 2) ? "P2 -> P1 మాత్రమే" : "పరస్పర దృష్టులు");
+    const char* sum_who = (p3 != nullptr) ? "P3" : ((dir_mode == 1) ? "P1" : ((dir_mode == 2) ? "P2" : "P1/P2"));
+    const char* hits_tag = hits_only ? " [HITS ONLY]" : "";
 
     auto get_varga_lon = [&](const JyotishaEngine& eng, int idx) -> double {
         double base = fmod(eng.planet_lons[idx], 360.0);
@@ -13042,21 +13044,17 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     };
 
     char hit_col_hdr[96];
-    if (p3 != nullptr) {
-        snprintf(hit_col_hdr, sizeof(hit_col_hdr), "P3 Hit (±%.1f°, -pre/+post)", p3_orb);
-    } else {
-        const char* who = (dir_mode == 1) ? "P1" : ((dir_mode == 2) ? "P2" : "P1/P2");
-        snprintf(hit_col_hdr, sizeof(hit_col_hdr), "%s Hit (±%.1f°, -pre/+post)", who, p3_orb);
-    }
+    snprintf(hit_col_hdr, sizeof(hit_col_hdr), "%s Hit (±%.1f°, -pre/+post)", sum_who, p3_orb);
 
     // =========================================================================
     // TABLE 1: SYNASTRY OVERLAYS (P1 x P2) + CONJUNCTION & VEDIC ASPECT HIT COLUMN
     // =========================================================================
     if (html) {
-        printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s — %s)</h3>",
+        printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s — %s%s)</h3>",
                te ? "జాతకాల మధ్య గ్రహ కలయికలు (Synastry Overlays)" : "Synastry Overlays (Cross-Aspects & Conjunctions)",
                te ? v_tag_te.c_str() : v_tag_en.c_str(),
-               te ? dir_tag_te.c_str() : dir_tag_en.c_str());
+               te ? dir_tag_te.c_str() : dir_tag_en.c_str(),
+               hits_tag);
         printf("<table class='data-table'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n",
                te ? "వ్యక్తి 1 గ్రహం" : "Person 1 Planet",
                te ? "వ్యక్తి 2 గ్రహం" : "Person 2 Planet",
@@ -13069,11 +13067,11 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     } else {
         printf("\n=========================================================================================================================================================\n");
         if (te) {
-            printf("=== జాతకాల మధ్య గ్రహ కలయికలు — %s (%s%s) ===\n",
-                   v_tag_te.c_str(), dir_tag_te.c_str(), (p3 != nullptr ? " + P3 గోచార తనిఖీ" : " + మధ్య బిందువు తనిఖీ"));
+            printf("=== జాతకాల మధ్య గ్రహ కలయికలు — %s (%s%s%s) ===\n",
+                   v_tag_te.c_str(), dir_tag_te.c_str(), (p3 != nullptr ? " + P3 గోచార తనిఖీ" : " + మధ్య బిందువు తనిఖీ"), hits_tag);
         } else {
-            printf("=== SYNASTRY %s OVERLAYS (%s%s) ===\n",
-                   v_tag_en.c_str(), dir_tag_en.c_str(), (p3 != nullptr ? " + P3 TRANSIT & ASPECT CHECK" : " + MIDPOINT & ASPECT HIT CHECK"));
+            printf("=== SYNASTRY %s OVERLAYS (%s%s%s) ===\n",
+                   v_tag_en.c_str(), dir_tag_en.c_str(), (p3 != nullptr ? " + P3 TRANSIT & ASPECT CHECK" : " + MIDPOINT & ASPECT HIT CHECK"), hits_tag);
         }
         printf("=========================================================================================================================================================\n");
         printf("%s | %s | %s | %s | %s | %s | %s | %s\n",
@@ -13172,6 +13170,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     bool found = false;
     vector<Collision> tight_cols;
     int overlay_mid_hits = 0;
+    int printed_cols = 0;
 
     for (const auto& c : cols) {
         found = true;
@@ -13208,10 +13207,9 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                 }
             }
         } else {
-            // 2-Chart Mode: 3rd planet from P1 or P2 hitting this P1-P2 Target Midpoint (conjunction + Vedic Drishti)
-            auto scan_third_body = [&](const JyotishaEngine& eng, const int ed[10], const bool er[10], int skip_idx, const char* tag) {
+            // 2-Chart Mode: All P1/P2 planets (including forming pair) hitting this Target Midpoint (conjunction + Vedic Drishti)
+            auto scan_chart_hits = [&](const JyotishaEngine& eng, const int ed[10], const bool er[10], const char* tag) {
                 for (int pi = 0; pi <= 9; pi++) {
-                    if (pi == skip_idx) continue;
                     double lon = get_varga_lon(eng, pi);
                     for (const auto& asp : get_hit_aspects(pi)) {
                         double cast_lon = fmod(lon + asp.angle, 360.0);
@@ -13227,14 +13225,17 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                     }
                 }
             };
-            if (run_p1_to_p2) scan_third_body(p1, p1_dir, p1_retro, c.p1, "P1");
-            if (run_p2_to_p1) scan_third_body(p2, p2_dir, p2_retro, c.p2, "P2");
+            if (run_p1_to_p2) scan_chart_hits(p1, p1_dir, p1_retro, "P1");
+            if (run_p2_to_p1) scan_chart_hits(p2, p2_dir, p2_retro, "P2");
         }
 
         if (!hits_buf.empty()) {
             hits_str = hits_buf;
             overlay_mid_hits++;
         }
+
+        if (hits_only && !has_hit) continue;
+        printed_cols++;
 
         if (html) {
             const char* hit_col = has_hit ? "#f1c40f" : "#777";
@@ -13257,21 +13258,26 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         }
     }
 
-    if (!found) {
-        if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>%s</td></tr>\n", te ? "ఎటువంటి గ్రహ కలయికలు లేవు." : "No planetary overlays found.");
-        else      printf("%s\n", te ? "ఎటువంటి గ్రహ కలయికలు లేవు." : "No planetary overlays found.");
+    if (printed_cols == 0) {
+        if (hits_only && found) {
+            if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>0 %s hits within ±%.1f° across %zu overlays.</td></tr>\n", sum_who, p3_orb, cols.size());
+            else      printf("0 %s hits within ±%.1f° across %zu overlays.\n", sum_who, p3_orb, cols.size());
+        } else {
+            if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>%s</td></tr>\n", te ? "ఎటువంటి గ్రహ కలయికలు లేవు." : "No planetary overlays found.");
+            else      printf("%s\n", te ? "ఎటువంటి గ్రహ కలయికలు లేవు." : "No planetary overlays found.");
+        }
     }
     if (html) {
         printf("</table>\n");
         if (found) {
             printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Overlay Midpoint Activations (±%.1f°, Conjunction + Vedic Aspects):</b> %d of %zu overlays hit.</p>\n",
-                   (p3 != nullptr ? "P3" : "3rd-Planet"), p3_orb, overlay_mid_hits, cols.size());
+                   sum_who, p3_orb, overlay_mid_hits, cols.size());
         }
     } else {
         printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
         if (found) {
             printf("%s Overlay Midpoint Activations (±%.1f°, Conjunction + Vedic Aspects): %d of %zu overlays hit.\n",
-                   (p3 != nullptr ? "P3" : "3rd-Planet"), p3_orb, overlay_mid_hits, cols.size());
+                   sum_who, p3_orb, overlay_mid_hits, cols.size());
         }
     }
 
@@ -13453,14 +13459,14 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                                                    : " Planets in Rashi (Sorted by Degree)";
 
             if (html) {
-                printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s %s %s — %s Check</h3>",
-                       base_tag, v_tag_en.c_str(), mode_title, hit_tag);
+                printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s %s %s — %s Check%s</h3>",
+                       base_tag, v_tag_en.c_str(), mode_title, hit_tag, hits_tag);
                 printf("<table class='data-table'><tr><th>Rashi</th><th>Cnt</th><th>Mean Midpoint</th><th>Span Center</th><th>Spread</th><th>%s</th><th>%s%s</th></tr>\n",
                        h_hdr, base_tag, list_hdr);
             } else {
                 printf("\n=========================================================================================================================================================\n");
-                printf("=== %s %s %s (+ %s HIT & ASPECT CHECK%s) ===\n",
-                       base_tag, v_tag_en.c_str(), mode_title, hit_tag, (is_d9 ? " [D9 + D1 RTN]" : ""));
+                printf("=== %s %s %s (+ %s HIT & ASPECT CHECK%s%s) ===\n",
+                       base_tag, v_tag_en.c_str(), mode_title, hit_tag, (is_d9 ? " [D9 + D1 RTN]" : ""), hits_tag);
                 printf("=========================================================================================================================================================\n");
                 printf("%s | %-3s | %s | %s | %s | %s | %s\n",
                        pad_utf8(te ? "రాశి" : "Rashi", 10).c_str(),
@@ -13473,11 +13479,11 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                 printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
             }
 
-            bool any_row = false;
+            int total_buckets = 0, printed_rows = 0, hit_rows = 0;
             for (int r = 0; r < 12; r++) {
                 auto& bucket = buckets[r];
                 if (bucket.size() < 2) continue;
-                any_row = true;
+                total_buckets++;
 
                 sort(bucket.begin(), bucket.end(), [](const SingleRP& a, const SingleRP& b) {
                     return a.in_rashi < b.in_rashi;
@@ -13528,6 +13534,10 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                 }
                 if (!hbuf_all.empty()) hit_str = hbuf_all;
 
+                if (has_h) hit_rows++;
+                if (hits_only && !has_h) continue;
+                printed_rows++;
+
                 string plist = "";
                 for (size_t k = 0; k < bucket.size(); k++) {
                     int pd = static_cast<int>(bucket[k].in_rashi);
@@ -13566,17 +13576,29 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                 }
             }
 
-            if (!any_row) {
-                if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>No Rashi in %s contains 2 or more entries.</td></tr>\n", base_tag);
-                else      printf("No Rashi in %s contains 2 or more entries.\n", base_tag);
+            if (printed_rows == 0) {
+                if (hits_only && total_buckets > 0) {
+                    if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>0 %s hits within ±%.1f° across %d %s Rashi midpoint(s).</td></tr>\n", hit_tag, p3_orb, total_buckets, base_tag);
+                    else      printf("0 %s hits within ±%.1f° across %d %s Rashi midpoint(s).\n", hit_tag, p3_orb, total_buckets, base_tag);
+                } else {
+                    if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>No Rashi in %s contains 2 or more entries.</td></tr>\n", base_tag);
+                    else      printf("No Rashi in %s contains 2 or more entries.\n", base_tag);
+                }
             }
             if (html) {
                 printf("</table>\n");
+                if (hits_only && total_buckets > 0) {
+                    printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Hits (±%.1f°):</b> %d of %d %s Rashi midpoint(s) hit.</p>\n",
+                           hit_tag, p3_orb, hit_rows, total_buckets, base_tag);
+                }
                 if (drishti_field) {
                     printf("<p style='color:#2ecc71; font-size:12px; margin-top:4px;'><b>Legend:</b> * = Tight Drishti Field (Spread &le; 12.0&deg; — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.</p>\n");
                 }
             } else {
                 printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+                if (hits_only && total_buckets > 0) {
+                    printf("%s Hits (±%.1f°): %d of %d %s Rashi midpoint(s) hit.\n", hit_tag, p3_orb, hit_rows, total_buckets, base_tag);
+                }
                 if (drishti_field) {
                     printf("Legend: * = Tight Drishti Field (Spread <= 12.0° — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.\n");
                 }
@@ -13636,8 +13658,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
         string comb_check_tag = (p3 != nullptr)
             ? " + P3 TRANSIT & ASPECT CHECK"
-            : (string(" + ") + ((dir_mode == 1) ? "P1" : ((dir_mode == 2) ? "P2" : "P1/P2")) +
-               " HIT & ASPECT CHECK" + (is_d9 ? " [D9 + D1 RTN]" : ""));
+            : (string(" + ") + sum_who + " HIT & ASPECT CHECK" + (is_d9 ? " [D9 + D1 RTN]" : ""));
 
         const char* title_en = drishti_field
             ? "DRISHTI FIELD MULTI-PLANET MIDPOINTS (ALL P1 & P2 RESIDENTS + VEDIC ASPECTS"
@@ -13648,13 +13669,14 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             : "Planets in Rashi (Sorted by Degree)";
 
         if (html) {
-            printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s)</h3>",
+            printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s%s)</h3>",
                    drishti_field
                        ? (te ? "రాశివారీ దృష్టి క్షేత్ర మధ్య బిందువులు (Drishti Field Midpoints)"
                              : "Drishti Field Multi-Planet Midpoints (P1 & P2 Residents + Incoming Vedic Aspects)")
                        : (te ? "రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (Rashi Multi-Planet Midpoints)"
                              : "Rashi Multi-Planet Midpoints (All P1 & P2 Planets per Rashi)"),
-                   te ? v_tag_te.c_str() : v_tag_en.c_str());
+                   te ? v_tag_te.c_str() : v_tag_en.c_str(),
+                   hits_tag);
             printf("<table class='data-table'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n",
                    te ? "రాశి" : "Rashi",
                    te ? "సంఖ్య" : "Cnt",
@@ -13666,12 +13688,13 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         } else {
             printf("\n=========================================================================================================================================================\n");
             if (te) {
-                printf("=== %s %s ===\n", v_tag_te.c_str(),
+                printf("=== %s %s%s ===\n", v_tag_te.c_str(),
                        drishti_field ? "దృష్టి క్షేత్ర మధ్య బిందువులు (DRISHTI FIELD MIDPOINTS)"
-                                     : "రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (MULTI-PLANET MIDPOINTS)");
+                                     : "రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (MULTI-PLANET MIDPOINTS)",
+                       hits_tag);
             } else {
-                printf("=== %s %s%s) ===\n",
-                       v_tag_en.c_str(), title_en, comb_check_tag.c_str());
+                printf("=== %s %s%s%s) ===\n",
+                       v_tag_en.c_str(), title_en, comb_check_tag.c_str(), hits_tag);
             }
             printf("=========================================================================================================================================================\n");
             printf("%s | %-3s | %s | %s | %s | %s | %s\n",
@@ -13685,11 +13708,11 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
         }
 
-        bool any_rashi_mid = false;
+        int total_buckets = 0, printed_rows = 0, hit_rows = 0;
         for (int r = 0; r < 12; r++) {
             auto& bucket = rashi_buckets[r];
             if (bucket.size() < 2) continue;
-            any_rashi_mid = true;
+            total_buckets++;
 
             sort(bucket.begin(), bucket.end(), [](const RashiPlanet& a, const RashiPlanet& b) {
                 return a.in_rashi < b.in_rashi;
@@ -13779,6 +13802,10 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
             if (!hits_buf.empty()) comb_hits_str = hits_buf;
 
+            if (comb_has_hit) hit_rows++;
+            if (hits_only && !comb_has_hit) continue;
+            printed_rows++;
+
             string planet_list = "";
             for (size_t k = 0; k < bucket.size(); k++) {
                 int pd = static_cast<int>(bucket[k].in_rashi);
@@ -13819,19 +13846,31 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             }
         }
 
-        if (!any_rashi_mid) {
-            if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>%s</td></tr>\n",
-                             te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more entries.");
-            else      printf("%s\n", te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more entries.");
+        if (printed_rows == 0) {
+            if (hits_only && total_buckets > 0) {
+                if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>0 %s hits within ±%.1f° across %d combined Rashi midpoint(s).</td></tr>\n", sum_who, p3_orb, total_buckets);
+                else      printf("0 %s hits within ±%.1f° across %d combined Rashi midpoint(s).\n", sum_who, p3_orb, total_buckets);
+            } else {
+                if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>%s</td></tr>\n",
+                                 te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more entries.");
+                else      printf("%s\n", te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more entries.");
+            }
         }
 
         if (html) {
             printf("</table>\n");
+            if (hits_only && total_buckets > 0) {
+                printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Hits (±%.1f°):</b> %d of %d combined Rashi midpoint(s) hit.</p>\n",
+                       sum_who, p3_orb, hit_rows, total_buckets);
+            }
             if (drishti_field) {
                 printf("<p style='color:#2ecc71; font-size:12px; margin-top:4px;'><b>Legend:</b> * = Tight Drishti Field (Spread &le; 12.0&deg; — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.</p>\n");
             }
         } else {
             printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+            if (hits_only && total_buckets > 0) {
+                printf("%s Hits (±%.1f°): %d of %d combined Rashi midpoint(s) hit.\n", sum_who, p3_orb, hit_rows, total_buckets);
+            }
             if (drishti_field) {
                 printf("Legend: * = Tight Drishti Field (Spread <= 12.0° — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.\n");
             }
@@ -17691,8 +17730,8 @@ int main(int argc, char *argv[]) {
                         }
 
                         auto run_synastry = [&](const JyotishaEngine* p3_ptr) {
-                            if (req_d1) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 1, dir_mode, p3_ptr, hit_orb, req_aspects);
-                            if (req_d9) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 9, dir_mode, p3_ptr, hit_orb, req_aspects);
+                            if (req_d1) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 1, dir_mode, p3_ptr, hit_orb, req_aspects, req_hits_only);
+                            if (req_d9) calculate_synastry_collisions(engine, p2_engine, s_year, s_month, s_day, e_year, has_timeframe, 9, dir_mode, p3_ptr, hit_orb, req_aspects, req_hits_only);
                         };
 
                         if (has_p3) {

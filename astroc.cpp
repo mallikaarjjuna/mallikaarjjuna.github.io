@@ -12863,6 +12863,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     bool te = p1.telugu_mode;
     const int IDX_VTX = 10;
     const bool is_d9 = (varga_num == 9);
+    const bool is_rashi_orb = (p3_orb < 0.0);
     const bool run_p1_to_p2 = (dir_mode == 0 || dir_mode == 1);
     const bool run_p2_to_p1 = (dir_mode == 0 || dir_mode == 2);
 
@@ -12872,6 +12873,16 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     string dir_tag_te = (dir_mode == 1) ? "P1 -> P2 మాత్రమే" : ((dir_mode == 2) ? "P2 -> P1 మాత్రమే" : "పరస్పర దృష్టులు");
     const char* sum_who = (p3 != nullptr) ? "P3" : ((dir_mode == 1) ? "P1" : ((dir_mode == 2) ? "P2" : "P1/P2"));
     const char* hits_tag = hits_only ? " [HITS ONLY]" : "";
+
+    char orb_lbl[32];
+    if (is_rashi_orb) snprintf(orb_lbl, sizeof(orb_lbl), "Rashi");
+    else              snprintf(orb_lbl, sizeof(orb_lbl), "±%.1f°", p3_orb);
+
+    auto rashi_of_lon = [](double lon) -> int {
+        double n = fmod(lon, 360.0);
+        if (n < 0.0) n += 360.0;
+        return static_cast<int>(n / 30.0) % 12;
+    };
 
     auto get_varga_lon = [&](const JyotishaEngine& eng, int idx) -> double {
         double base = fmod(eng.planet_lons[idx], 360.0);
@@ -12886,7 +12897,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
     auto get_varga_rashi = [&](const JyotishaEngine& eng, int idx) -> int {
         if (!is_d9) return eng.planet_rashis[idx];
-        return static_cast<int>(get_varga_lon(eng, idx) / 30.0) % 12;
+        return rashi_of_lon(get_varga_lon(eng, idx));
     };
 
     // Signed shortest arc in (-180, +180]: negative if lon < target_lon, positive if lon > target_lon
@@ -12947,7 +12958,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     auto get_midpoint = [](double l1, double l2) {
         double diff = std::abs(l1 - l2);
         if (diff > 180.0) {
-            return fmod((l1 + l2 + 360.0) / 2.0, 360.0); // Short arc across 0°
+            return fmod((l1 + l2 + 360.0) / 2.0, 360.0);
         }
         return fmod((l1 + l2) / 2.0, 360.0);
     };
@@ -12958,7 +12969,6 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         return te ? p.get_planet_name(idx) : string(p_names_full[idx]);
     };
 
-    // Precompute motion direction (+1 direct, -1 retrograde) so '-' ALWAYS means yet to cross
     auto compute_motion = [](const JyotishaEngine& eng, int out_dir[10], bool out_retro[10]) {
         out_dir[0] = 1;
         out_retro[0] = false;
@@ -13004,7 +13014,6 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         "తుల", "వృశ్చికం", "ధనుస్సు", "మకరం", "కుంభం", "మీనం"
     };
 
-    // Full aspect list for Overlay pairing (includes Lagna/Vertex 7th axis)
     auto get_aspects = [](int p_idx) {
         struct AspectDef { double angle; string name; int r_offset; };
         vector<AspectDef> aspects;
@@ -13026,9 +13035,6 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         return aspects;
     };
 
-    // Parashari Graha Drishti list for Midpoint Hits & Drishti Field buckets:
-    // - Lagna (0) & Vertex (10): conjunction/resident only
-    // - Rahu (8) & Ketu (9): 1st, 5th, 9th (7th deduplicated since opposite node already occupies 180°)
     struct HitAspDef { double angle; int r_offset; const char* tag; };
     auto get_hit_aspects = [](int pi) {
         vector<HitAspDef> v;
@@ -13049,10 +13055,10 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     };
 
     char hit_col_hdr[96];
-    snprintf(hit_col_hdr, sizeof(hit_col_hdr), "%s Hit (±%.1f°, -pre/+post)", sum_who, p3_orb);
+    snprintf(hit_col_hdr, sizeof(hit_col_hdr), "%s Hit (%s, -pre/+post)", sum_who, orb_lbl);
 
     // =========================================================================
-    // TABLE 1: SYNASTRY OVERLAYS (P1 x P2) + CONJUNCTION & VEDIC ASPECT HIT COLUMN
+    // TABLE 1: SYNASTRY OVERLAYS (P1 x P2) + RASHI-BOUNDED CONJUNCTION & ASPECT HIT COLUMN
     // =========================================================================
     if (html) {
         printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s — %s%s)</h3>",
@@ -13102,7 +13108,6 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             double l2 = get_varga_lon(p2, j);
             int r2    = get_varga_rashi(p2, j);
 
-            // Phase 1: P1 casting aspect (and 1st Conjunction) on P2
             if (run_p1_to_p2) {
                 for (const auto& asp : get_aspects(i)) {
                     int expected_r2 = (r1 + asp.r_offset) % 12;
@@ -13133,7 +13138,6 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                 }
             }
 
-            // Phase 2: P2 casting aspect on P1 (includes 1st Conjunction when Phase 1 is skipped)
             if (run_p2_to_p1) {
                 for (const auto& asp : get_aspects(j)) {
                     if (asp.angle == 0.0 && run_p1_to_p2) continue;
@@ -13181,8 +13185,8 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         found = true;
         string name1 = get_p_name(c.p1, p1);
         string name2 = get_p_name(c.p2, p2);
+        int mid_r = rashi_of_lon(c.mid_pt);
 
-        // Physical planets maintain 5° orb horizon, mathematical Vertex restricted to 3° orb
         if ((c.sep <= 5.0 && c.p1 != IDX_VTX && c.p2 != IDX_VTX) ||
             (c.sep <= 3.0 && (c.p1 == IDX_VTX || c.p2 == IDX_VTX))) {
             tight_cols.push_back(c);
@@ -13193,15 +13197,17 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         string hits_buf = "";
 
         if (p3 != nullptr) {
-            // 3-Chart Mode: P3 D1 transit (conjunction + Vedic Graha Drishti) hitting P1-P2 Target Midpoint
+            // 3-Chart Mode: Rashi-bounded P3 D1 transit & Vedic Graha Drishti hitting P1-P2 Target Midpoint
             for (int pi = 0; pi <= 9; pi++) {
                 double p3_lon = fmod(p3->planet_lons[pi], 360.0);
                 if (p3_lon < 0.0) p3_lon += 360.0;
+                int p3_r = rashi_of_lon(p3_lon);
 
                 for (const auto& asp : get_hit_aspects(pi)) {
+                    if ((p3_r + asp.r_offset) % 12 != mid_r) continue;
                     double cast_lon = fmod(p3_lon + asp.angle, 360.0);
                     double s_mid = signed_diff_360(cast_lon, c.mid_pt) * p3_dir[pi];
-                    if (std::abs(s_mid) <= p3_orb) {
+                    if (is_rashi_orb || std::abs(s_mid) <= p3_orb) {
                         has_hit = true;
                         char hbuf[128];
                         snprintf(hbuf, sizeof(hbuf), "%s(%s)",
@@ -13212,14 +13218,16 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                 }
             }
         } else {
-            // 2-Chart Mode: All P1/P2 planets (including forming pair) hitting this Target Midpoint (conjunction + Vedic Drishti)
+            // 2-Chart Mode: Rashi-bounded P1/P2 planets (including forming pair) hitting Target Midpoint
             auto scan_chart_hits = [&](const JyotishaEngine& eng, const int ed[10], const bool er[10], const char* tag) {
                 for (int pi = 0; pi <= 9; pi++) {
                     double lon = get_varga_lon(eng, pi);
+                    int base_r = rashi_of_lon(lon);
                     for (const auto& asp : get_hit_aspects(pi)) {
+                        if ((base_r + asp.r_offset) % 12 != mid_r) continue;
                         double cast_lon = fmod(lon + asp.angle, 360.0);
                         double s_mid = signed_diff_360(cast_lon, c.mid_pt) * ed[pi];
-                        if (std::abs(s_mid) <= p3_orb) {
+                        if (is_rashi_orb || std::abs(s_mid) <= p3_orb) {
                             has_hit = true;
                             char hbuf[128];
                             snprintf(hbuf, sizeof(hbuf), "%s:%s(%s)",
@@ -13265,8 +13273,8 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
     if (printed_cols == 0) {
         if (hits_only && found) {
-            if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>0 %s hits within ±%.1f° across %zu overlays.</td></tr>\n", sum_who, p3_orb, cols.size());
-            else      printf("0 %s hits within ±%.1f° across %zu overlays.\n", sum_who, p3_orb, cols.size());
+            if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>0 %s hits (%s) across %zu overlays.</td></tr>\n", sum_who, orb_lbl, cols.size());
+            else      printf("0 %s hits (%s) across %zu overlays.\n", sum_who, orb_lbl, cols.size());
         } else {
             if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>%s</td></tr>\n", te ? "ఎటువంటి గ్రహ కలయికలు లేవు." : "No planetary overlays found.");
             else      printf("%s\n", te ? "ఎటువంటి గ్రహ కలయికలు లేవు." : "No planetary overlays found.");
@@ -13275,14 +13283,14 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     if (html) {
         printf("</table>\n");
         if (found) {
-            printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Overlay Midpoint Activations (±%.1f°, Conjunction + Vedic Aspects):</b> %d of %zu overlays hit.</p>\n",
-                   sum_who, p3_orb, overlay_mid_hits, cols.size());
+            printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Overlay Midpoint Activations (%s, Rashi-Bounded Vedic Aspects):</b> %d of %zu overlays hit.</p>\n",
+                   sum_who, orb_lbl, overlay_mid_hits, cols.size());
         }
     } else {
         printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
         if (found) {
-            printf("%s Overlay Midpoint Activations (±%.1f°, Conjunction + Vedic Aspects): %d of %zu overlays hit.\n",
-                   sum_who, p3_orb, overlay_mid_hits, cols.size());
+            printf("%s Overlay Midpoint Activations (%s, Rashi-Bounded Vedic Aspects): %d of %zu overlays hit.\n",
+                   sum_who, orb_lbl, overlay_mid_hits, cols.size());
         }
     }
 
@@ -13290,7 +13298,6 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
     // 2-CHART MODE: PER-CHART INTRA-OVERLAYS, CONJUNCTION MIDPOINTS & OPT-IN DRISHTI FIELD
     // =========================================================================
     if (p3 == nullptr) {
-        // Helper A: Internal Overlays of base_eng hit by hit_eng (conjunction + Vedic Graha Drishti)
         auto print_intra_overlay_hits = [&](const JyotishaEngine& base_eng, const char* base_tag,
                                             const JyotishaEngine& hit_eng,  const char* hit_tag,
                                             const int h_dir[10], const bool h_retro[10]) {
@@ -13346,16 +13353,19 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             });
 
             char h_hdr[96];
-            snprintf(h_hdr, sizeof(h_hdr), "%s Hit (±%.1f°, -pre/+post)", hit_tag, p3_orb);
+            snprintf(h_hdr, sizeof(h_hdr), "%s Hit (%s, -pre/+post)", hit_tag, orb_lbl);
 
             vector<pair<Collision, string>> matched_rows;
             for (const auto& c : intra_cols) {
+                int mid_r = rashi_of_lon(c.mid_pt);
                 string hbuf_all = "";
                 auto eval_intra = [&](int pi, double lon, bool rtn_d1) {
+                    int base_r = rashi_of_lon(lon);
                     for (const auto& asp : get_hit_aspects(pi)) {
+                        if ((base_r + asp.r_offset) % 12 != mid_r) continue;
                         double cast_lon = fmod(lon + asp.angle, 360.0);
                         double s_v = signed_diff_360(cast_lon, c.mid_pt) * h_dir[pi];
-                        if (std::abs(s_v) <= p3_orb) {
+                        if (is_rashi_orb || std::abs(s_v) <= p3_orb) {
                             char hb[128];
                             snprintf(hb, sizeof(hb), "%s(%s)",
                                      make_ptag(pi, hit_eng, h_retro, rtn_d1, asp.tag).c_str(), fmt_signed_d_m(s_v).c_str());
@@ -13420,21 +13430,20 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             }
 
             if (matched_rows.empty()) {
-                if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>No %s planets hit %s internal overlay midpoints within ±%.1f°.</td></tr>\n", hit_tag, base_tag, p3_orb);
-                else      printf("No %s planets hit %s internal overlay midpoints within ±%.1f°.\n", hit_tag, base_tag, p3_orb);
+                if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>No %s planets hit %s internal overlay midpoints (%s).</td></tr>\n", hit_tag, base_tag, orb_lbl);
+                else      printf("No %s planets hit %s internal overlay midpoints (%s).\n", hit_tag, base_tag, orb_lbl);
             }
             if (html) {
-                printf("</table>\n<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s -> %s Internal Overlay Midpoint Hits (±%.1f°):</b> %zu of %zu internal overlays hit.</p>\n",
-                       hit_tag, base_tag, p3_orb, matched_rows.size(), intra_cols.size());
+                printf("</table>\n<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s -> %s Internal Overlay Midpoint Hits (%s):</b> %zu of %zu internal overlays hit.</p>\n",
+                       hit_tag, base_tag, orb_lbl, matched_rows.size(), intra_cols.size());
             } else {
                 printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
-                printf("%s -> %s Internal Overlay Midpoint Hits (±%.1f°): %zu of %zu internal overlays hit.\n",
-                       hit_tag, base_tag, p3_orb, matched_rows.size(), intra_cols.size());
+                printf("%s -> %s Internal Overlay Midpoint Hits (%s): %zu of %zu internal overlays hit.\n",
+                       hit_tag, base_tag, orb_lbl, matched_rows.size(), intra_cols.size());
             }
         };
 
-        // Helper B: Single-Chart Multi-Planet Rashi Midpoints (Pure Conjunction OR Drishti Field) + Aspectual Hits
-        auto print_single_rashi_midpoints = [&](const JyotishaEngine& base_eng, const char* base_tag,
+auto print_single_rashi_midpoints = [&](const JyotishaEngine& base_eng, const char* base_tag,
                                                 const JyotishaEngine& hit_eng,  const char* hit_tag,
                                                 const int h_dir[10], const bool h_retro[10],
                                                 bool drishti_field) {
@@ -13458,15 +13467,15 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             }
 
             char h_hdr[96];
-            snprintf(h_hdr, sizeof(h_hdr), "%s Hit (±%.1f°, -pre/+post)", hit_tag, p3_orb);
-            const char* mode_title = drishti_field ? "DRISHTI FIELD MULTI-PLANET MIDPOINTS" : "MULTI-PLANET RASHI MIDPOINTS";
+            snprintf(h_hdr, sizeof(h_hdr), "%s Hit (%s, -pre/+post)", hit_tag, orb_lbl);
+            const char* mode_title = drishti_field ? "DRISHTI FIELD RASHI & MIDPOINT HITS" : "RASHI PLANET & MIDPOINT HITS";
             const char* list_hdr   = drishti_field ? " Influences in Rashi (Residents + Incoming Vedic Aspects)"
                                                    : " Planets in Rashi (Sorted by Degree)";
 
             if (html) {
                 printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s %s %s — %s Check%s</h3>",
                        base_tag, v_tag_en.c_str(), mode_title, hit_tag, hits_tag);
-                printf("<table class='data-table'><tr><th>Rashi</th><th>Cnt</th><th>Mean Midpoint</th><th>Span Center</th><th>Spread</th><th>%s</th><th>%s%s</th></tr>\n",
+                printf("<table class='data-table'><tr><th>Rashi</th><th>Cnt</th><th>Pos / Mean</th><th>Span Center</th><th>Spread</th><th>%s</th><th>%s%s</th></tr>\n",
                        h_hdr, base_tag, list_hdr);
             } else {
                 printf("\n=========================================================================================================================================================\n");
@@ -13476,7 +13485,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                 printf("%s | %-3s | %s | %s | %s | %s | %s\n",
                        pad_utf8(te ? "రాశి" : "Rashi", 10).c_str(),
                        te ? "సం." : "Cnt",
-                       pad_utf8(te ? "సగటు మధ్యం" : "Mean Midpoint", 14).c_str(),
+                       pad_utf8(te ? "స్థానం / మధ్యం" : "Pos / Mean", 14).c_str(),
                        pad_utf8(te ? "పరిధి కేంద్రం" : "Span Center", 14).c_str(),
                        pad_utf8(te ? "విస్తృతి" : "Spread", 8).c_str(),
                        pad_utf8(h_hdr, 40).c_str(),
@@ -13487,7 +13496,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             int total_buckets = 0, printed_rows = 0, hit_rows = 0;
             for (int r = 0; r < 12; r++) {
                 auto& bucket = buckets[r];
-                if (bucket.size() < 2) continue;
+                if (bucket.empty()) continue;
                 total_buckets++;
 
                 sort(bucket.begin(), bucket.end(), [](const SingleRP& a, const SingleRP& b) {
@@ -13510,15 +13519,19 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                 string hbuf_all = "";
 
                 auto eval_lon = [&](int pi, double lon, bool rtn_d1) {
+                    int base_r = rashi_of_lon(lon);
                     for (const auto& asp : get_hit_aspects(pi)) {
+                        if ((base_r + asp.r_offset) % 12 != r) continue;
                         double cast_lon = fmod(lon + asp.angle, 360.0);
                         double s_m = signed_diff_360(cast_lon, mean_abs) * h_dir[pi];
                         double s_s = signed_diff_360(cast_lon, span_abs) * h_dir[pi];
-                        if (std::abs(s_m) <= p3_orb || std::abs(s_s) <= p3_orb) {
+                        if (is_rashi_orb || std::abs(s_m) <= p3_orb || std::abs(s_s) <= p3_orb) {
                             has_h = true;
                             char hb[160];
                             string ptag = make_ptag(pi, hit_eng, h_retro, rtn_d1, asp.tag);
-                            if (bucket.size() == 2) {
+                            if (bucket.size() == 1) {
+                                snprintf(hb, sizeof(hb), "%s(%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str());
+                            } else if (bucket.size() == 2) {
                                 snprintf(hb, sizeof(hb), "%s(M=S:%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str());
                             } else {
                                 snprintf(hb, sizeof(hb), "%s(M:%s, S:%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str(), fmt_signed_d_m(s_s).c_str());
@@ -13558,15 +13571,16 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                     if (k + 1 < bucket.size()) plist += ", ";
                 }
 
-                bool is_tight_df = (drishti_field && spread <= 12.0);
-                string spread_disp = format_orb_short(spread) + (is_tight_df ? "*" : "");
+                bool is_tight_df = (drishti_field && bucket.size() >= 2 && spread <= 12.0);
+                string span_disp   = (bucket.size() == 1) ? string("-") : format_deg(span_abs);
+                string spread_disp = (bucket.size() == 1) ? string("-") : (format_orb_short(spread) + (is_tight_df ? "*" : ""));
                 const char* r_label = te ? r_names_te[r] : r_names_en[r];
 
                 if (html) {
                     const char* hit_col = has_h ? "#f1c40f" : "#777";
                     const char* spr_col = is_tight_df ? "#2ecc71" : "inherit";
                     printf("<tr><td><b>%s</b></td><td>%zu</td><td><b style='color:#f1c40f;'>%s</b></td><td>%s</td><td><b style='color:%s;'>%s</b></td><td><b style='color:%s;'>%s</b></td><td>%s</td></tr>\n",
-                           r_label, bucket.size(), format_deg(mean_abs).c_str(), format_deg(span_abs).c_str(),
+                           r_label, bucket.size(), format_deg(mean_abs).c_str(), span_disp.c_str(),
                            spr_col, spread_disp.c_str(), hit_col, hit_str.c_str(), plist.c_str());
                 } else {
                     const char* col_on  = has_h ? "\033[1;33m" : "\033[0;90m";
@@ -13575,7 +13589,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                     printf("%s | %-3zu | %s | %s | %s%s%s | %s%s%s | %s\n",
                            pad_utf8(r_label, 10).c_str(), bucket.size(),
                            pad_utf8(format_deg(mean_abs), 14).c_str(),
-                           pad_utf8(format_deg(span_abs), 14).c_str(),
+                           pad_utf8(span_disp, 14).c_str(),
                            spr_on, pad_utf8(spread_disp, 8).c_str(), (is_tight_df ? col_off : ""),
                            col_on, pad_utf8(hit_str, 40).c_str(), col_off, plist.c_str());
                 }
@@ -13583,33 +13597,33 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
             if (printed_rows == 0) {
                 if (hits_only && total_buckets > 0) {
-                    if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>0 %s hits within ±%.1f° across %d %s Rashi midpoint(s).</td></tr>\n", hit_tag, p3_orb, total_buckets, base_tag);
-                    else      printf("0 %s hits within ±%.1f° across %d %s Rashi midpoint(s).\n", hit_tag, p3_orb, total_buckets, base_tag);
+                    if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>0 %s hits (%s) across %d %s Rashi(s).</td></tr>\n", hit_tag, orb_lbl, total_buckets, base_tag);
+                    else      printf("0 %s hits (%s) across %d %s Rashi(s).\n", hit_tag, orb_lbl, total_buckets, base_tag);
                 } else {
-                    if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>No Rashi in %s contains 2 or more entries.</td></tr>\n", base_tag);
-                    else      printf("No Rashi in %s contains 2 or more entries.\n", base_tag);
+                    if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>No occupied Rashis found in %s.</td></tr>\n", base_tag);
+                    else      printf("No occupied Rashis found in %s.\n", base_tag);
                 }
             }
             if (html) {
                 printf("</table>\n");
                 if (hits_only && total_buckets > 0) {
-                    printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Hits (±%.1f°):</b> %d of %d %s Rashi midpoint(s) hit.</p>\n",
-                           hit_tag, p3_orb, hit_rows, total_buckets, base_tag);
+                    printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Hits (%s):</b> %d of %d %s Rashi(s) hit.</p>\n",
+                           hit_tag, orb_lbl, hit_rows, total_buckets, base_tag);
                 }
                 if (drishti_field) {
-                    printf("<p style='color:#2ecc71; font-size:12px; margin-top:4px;'><b>Legend:</b> * = Tight Drishti Field (Spread &le; 12.0&deg; — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.</p>\n");
+                    printf("<p style='color:#2ecc71; font-size:12px; margin-top:4px;'><b>Legend:</b> * = Tight Multi-Planet Drishti Field (Cnt &ge; 2, Spread &le; 12.0&deg;); Same-chart Rahu/Ketu 7th self-overlap deduplicated.</p>\n");
                 }
             } else {
                 printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
                 if (hits_only && total_buckets > 0) {
-                    printf("%s Hits (±%.1f°): %d of %d %s Rashi midpoint(s) hit.\n", hit_tag, p3_orb, hit_rows, total_buckets, base_tag);
+                    printf("%s Hits (%s): %d of %d %s Rashi(s) hit.\n", hit_tag, orb_lbl, hit_rows, total_buckets, base_tag);
                 }
                 if (drishti_field) {
-                    printf("Legend: * = Tight Drishti Field (Spread <= 12.0° — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.\n");
+                    printf("Legend: * = Tight Multi-Planet Drishti Field (Cnt >= 2, Spread <= 12.0°); Same-chart Rahu/Ketu 7th self-overlap deduplicated.\n");
                 }
             }
         };
-
+		
         if (run_p2_to_p1) {
             print_intra_overlay_hits(p1, "P1", p2, "P2", p2_dir, p2_retro);
             print_single_rashi_midpoints(p1, "P1", p2, "P2", p2_dir, p2_retro, false);
@@ -13666,8 +13680,8 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             : (string(" + ") + sum_who + " HIT & ASPECT CHECK" + (is_d9 ? " [D9 + D1 RTN]" : ""));
 
         const char* title_en = drishti_field
-            ? "DRISHTI FIELD MULTI-PLANET MIDPOINTS (ALL P1 & P2 RESIDENTS + VEDIC ASPECTS"
-            : "MULTI-PLANET MIDPOINTS (ALL P1 & P2 PLANETS PER RASHI";
+            ? "DRISHTI FIELD RASHI & MIDPOINT HITS (ALL P1 & P2 RESIDENTS + VEDIC ASPECTS"
+            : "RASHI PLANET & MIDPOINT HITS (ALL P1 & P2 PLANETS PER RASHI";
 
         const char* col_list_en = drishti_field
             ? "Influences in Rashi (Residents + Incoming Vedic Aspects)"
@@ -13677,15 +13691,15 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s (%s%s)</h3>",
                    drishti_field
                        ? (te ? "రాశివారీ దృష్టి క్షేత్ర మధ్య బిందువులు (Drishti Field Midpoints)"
-                             : "Drishti Field Multi-Planet Midpoints (P1 & P2 Residents + Incoming Vedic Aspects)")
-                       : (te ? "రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (Rashi Multi-Planet Midpoints)"
-                             : "Rashi Multi-Planet Midpoints (All P1 & P2 Planets per Rashi)"),
+                             : "Drishti Field Rashi & Midpoint Hits (P1 & P2 Residents + Incoming Vedic Aspects)")
+                       : (te ? "రాశివారీ గ్రహ & మధ్య బిందువులు (Rashi Planet & Midpoints)"
+                             : "Rashi Planet & Midpoint Hits (All P1 & P2 Planets per Rashi)"),
                    te ? v_tag_te.c_str() : v_tag_en.c_str(),
                    hits_tag);
             printf("<table class='data-table'><tr><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr>\n",
                    te ? "రాశి" : "Rashi",
                    te ? "సంఖ్య" : "Cnt",
-                   te ? "సగటు మధ్య బిందువు" : "Mean Midpoint",
+                   te ? "స్థానం / మధ్యం" : "Pos / Mean",
                    te ? "పరిధి కేంద్రం" : "Span Center",
                    te ? "విస్తృతి" : "Spread",
                    hit_col_hdr,
@@ -13695,7 +13709,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             if (te) {
                 printf("=== %s %s%s ===\n", v_tag_te.c_str(),
                        drishti_field ? "దృష్టి క్షేత్ర మధ్య బిందువులు (DRISHTI FIELD MIDPOINTS)"
-                                     : "రాశివారీ బహుళ గ్రహ మధ్య బిందువులు (MULTI-PLANET MIDPOINTS)",
+                                     : "రాశివారీ గ్రహ & మధ్య బిందువులు (RASHI PLANET & MIDPOINTS)",
                        hits_tag);
             } else {
                 printf("=== %s %s%s%s) ===\n",
@@ -13705,7 +13719,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             printf("%s | %-3s | %s | %s | %s | %s | %s\n",
                    pad_utf8(te ? "రాశి" : "Rashi", 10).c_str(),
                    te ? "సం." : "Cnt",
-                   pad_utf8(te ? "సగటు మధ్యం" : "Mean Midpoint", 14).c_str(),
+                   pad_utf8(te ? "స్థానం / మధ్యం" : "Pos / Mean", 14).c_str(),
                    pad_utf8(te ? "పరిధి కేంద్రం" : "Span Center", 14).c_str(),
                    pad_utf8(te ? "విస్తృతి" : "Spread", 8).c_str(),
                    pad_utf8(hit_col_hdr, 40).c_str(),
@@ -13716,7 +13730,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
         int total_buckets = 0, printed_rows = 0, hit_rows = 0;
         for (int r = 0; r < 12; r++) {
             auto& bucket = rashi_buckets[r];
-            if (bucket.size() < 2) continue;
+            if (bucket.empty()) continue;
             total_buckets++;
 
             sort(bucket.begin(), bucket.end(), [](const RashiPlanet& a, const RashiPlanet& b) {
@@ -13740,21 +13754,24 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             string hits_buf = "";
 
             if (p3 != nullptr) {
-                // 3-Chart Mode: P3 D1 transits (conjunction + Vedic Graha Drishti) crossing combined P1+P2 midpoints
                 for (int pi = 0; pi <= 9; pi++) {
                     double p3_lon = fmod(p3->planet_lons[pi], 360.0);
                     if (p3_lon < 0.0) p3_lon += 360.0;
+                    int p3_r = rashi_of_lon(p3_lon);
 
                     for (const auto& asp : get_hit_aspects(pi)) {
+                        if ((p3_r + asp.r_offset) % 12 != r) continue;
                         double cast_lon = fmod(p3_lon + asp.angle, 360.0);
                         double s_mean = signed_diff_360(cast_lon, mean_abs) * p3_dir[pi];
                         double s_span = signed_diff_360(cast_lon, span_abs) * p3_dir[pi];
 
-                        if (std::abs(s_mean) <= p3_orb || std::abs(s_span) <= p3_orb) {
+                        if (is_rashi_orb || std::abs(s_mean) <= p3_orb || std::abs(s_span) <= p3_orb) {
                             comb_has_hit = true;
                             string ptag = make_ptag(pi, *p3, p3_retro, false, asp.tag);
                             char hbuf[192];
-                            if (bucket.size() == 2) {
+                            if (bucket.size() == 1) {
+                                snprintf(hbuf, sizeof(hbuf), "%s(%s)", ptag.c_str(), fmt_signed_d_m(s_mean).c_str());
+                            } else if (bucket.size() == 2) {
                                 snprintf(hbuf, sizeof(hbuf), "%s(M=S:%s)", ptag.c_str(), fmt_signed_d_m(s_mean).c_str());
                             } else {
                                 snprintf(hbuf, sizeof(hbuf), "%s(M:%s, S:%s)",
@@ -13766,19 +13783,23 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                     }
                 }
             } else {
-                // 2-Chart Mode: P1 and/or P2 planets (conjunction + Vedic Graha Drishti) hitting combined P1+P2 midpoints
                 auto eval_combined_hit = [&](const JyotishaEngine& eng, const int ed[10], const bool er[10], const char* owner_tag) {
                     auto check_lon = [&](int pi, double lon, bool rtn_d1) {
+                        int base_r = rashi_of_lon(lon);
                         for (const auto& asp : get_hit_aspects(pi)) {
+                            if ((base_r + asp.r_offset) % 12 != r) continue;
                             double cast_lon = fmod(lon + asp.angle, 360.0);
                             double s_mean = signed_diff_360(cast_lon, mean_abs) * ed[pi];
                             double s_span = signed_diff_360(cast_lon, span_abs) * ed[pi];
 
-                            if (std::abs(s_mean) <= p3_orb || std::abs(s_span) <= p3_orb) {
+                            if (is_rashi_orb || std::abs(s_mean) <= p3_orb || std::abs(s_span) <= p3_orb) {
                                 comb_has_hit = true;
                                 string ptag = make_ptag(pi, eng, er, rtn_d1, asp.tag);
                                 char hbuf[192];
-                                if (bucket.size() == 2) {
+                                if (bucket.size() == 1) {
+                                    snprintf(hbuf, sizeof(hbuf), "%s:%s(%s)",
+                                             owner_tag, ptag.c_str(), fmt_signed_d_m(s_mean).c_str());
+                                } else if (bucket.size() == 2) {
                                     snprintf(hbuf, sizeof(hbuf), "%s:%s(M=S:%s)",
                                              owner_tag, ptag.c_str(), fmt_signed_d_m(s_mean).c_str());
                                 } else {
@@ -13828,15 +13849,16 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                 if (k + 1 < bucket.size()) planet_list += ", ";
             }
 
-            bool is_tight_df = (drishti_field && spread <= 12.0);
-            string spread_disp = format_orb_short(spread) + (is_tight_df ? "*" : "");
+            bool is_tight_df = (drishti_field && bucket.size() >= 2 && spread <= 12.0);
+            string span_disp   = (bucket.size() == 1) ? string("-") : format_deg(span_abs);
+            string spread_disp = (bucket.size() == 1) ? string("-") : (format_orb_short(spread) + (is_tight_df ? "*" : ""));
             const char* r_label = te ? r_names_te[r] : r_names_en[r];
 
             if (html) {
                 const char* hit_col = comb_has_hit ? "#f1c40f" : "#777";
                 const char* spr_col = is_tight_df ? "#2ecc71" : "inherit";
                 printf("<tr><td><b>%s</b></td><td>%zu</td><td><b style='color:#f1c40f;'>%s</b></td><td>%s</td><td><b style='color:%s;'>%s</b></td><td><b style='color:%s;'>%s</b></td><td>%s</td></tr>\n",
-                       r_label, bucket.size(), format_deg(mean_abs).c_str(), format_deg(span_abs).c_str(),
+                       r_label, bucket.size(), format_deg(mean_abs).c_str(), span_disp.c_str(),
                        spr_col, spread_disp.c_str(), hit_col, comb_hits_str.c_str(), planet_list.c_str());
             } else {
                 const char* col_on  = comb_has_hit ? "\033[1;33m" : "\033[0;90m";
@@ -13845,7 +13867,7 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
                 printf("%s | %-3zu | %s | %s | %s%s%s | %s%s%s | %s\n",
                        pad_utf8(r_label, 10).c_str(), bucket.size(),
                        pad_utf8(format_deg(mean_abs), 14).c_str(),
-                       pad_utf8(format_deg(span_abs), 14).c_str(),
+                       pad_utf8(span_disp, 14).c_str(),
                        spr_on, pad_utf8(spread_disp, 8).c_str(), (is_tight_df ? col_off : ""),
                        col_on, pad_utf8(comb_hits_str, 40).c_str(), col_off, planet_list.c_str());
             }
@@ -13853,36 +13875,36 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
 
         if (printed_rows == 0) {
             if (hits_only && total_buckets > 0) {
-                if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>0 %s hits within ±%.1f° across %d combined Rashi midpoint(s).</td></tr>\n", sum_who, p3_orb, total_buckets);
-                else      printf("0 %s hits within ±%.1f° across %d combined Rashi midpoint(s).\n", sum_who, p3_orb, total_buckets);
+                if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>0 %s hits (%s) across %d combined Rashi(s).</td></tr>\n", sum_who, orb_lbl, total_buckets);
+                else      printf("0 %s hits (%s) across %d combined Rashi(s).\n", sum_who, orb_lbl, total_buckets);
             } else {
                 if (html) printf("<tr><td colspan='7' style='text-align:center; color:#888;'>%s</td></tr>\n",
-                                 te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more entries.");
-                else      printf("%s\n", te ? "ఏ రాశిలోనూ 2 లేదా అంతకంటే ఎక్కువ గ్రహాలు లేవు." : "No Rashi contains 2 or more entries.");
+                                 te ? "ఏ రాశిలోనూ గ్రహాలు లేవు." : "No occupied Rashis found.");
+                else      printf("%s\n", te ? "ఏ రాశిలోనూ గ్రహాలు లేవు." : "No occupied Rashis found.");
             }
         }
 
         if (html) {
             printf("</table>\n");
             if (hits_only && total_buckets > 0) {
-                printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Hits (±%.1f°):</b> %d of %d combined Rashi midpoint(s) hit.</p>\n",
-                       sum_who, p3_orb, hit_rows, total_buckets);
+                printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Hits (%s):</b> %d of %d combined Rashi(s) hit.</p>\n",
+                       sum_who, orb_lbl, hit_rows, total_buckets);
             }
             if (drishti_field) {
-                printf("<p style='color:#2ecc71; font-size:12px; margin-top:4px;'><b>Legend:</b> * = Tight Drishti Field (Spread &le; 12.0&deg; — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.</p>\n");
+                printf("<p style='color:#2ecc71; font-size:12px; margin-top:4px;'><b>Legend:</b> * = Tight Multi-Planet Drishti Field (Cnt &ge; 2, Spread &le; 12.0&deg;); Same-chart Rahu/Ketu 7th self-overlap deduplicated.</p>\n");
             }
         } else {
             printf("---------------------------------------------------------------------------------------------------------------------------------------------------------\n");
             if (hits_only && total_buckets > 0) {
-                printf("%s Hits (±%.1f°): %d of %d combined Rashi midpoint(s) hit.\n", sum_who, p3_orb, hit_rows, total_buckets);
+                printf("%s Hits (%s): %d of %d combined Rashi(s) hit.\n", sum_who, orb_lbl, hit_rows, total_buckets);
             }
             if (drishti_field) {
-                printf("Legend: * = Tight Drishti Field (Spread <= 12.0° — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.\n");
+                printf("Legend: * = Tight Multi-Planet Drishti Field (Cnt >= 2, Spread <= 12.0°); Same-chart Rahu/Ketu 7th self-overlap deduplicated.\n");
             }
         }
     };
-
-    print_combined_rashi_midpoints(false);
+	
+	print_combined_rashi_midpoints(false);
     if (show_drishti_field) {
         print_combined_rashi_midpoints(true);
     }
@@ -13964,17 +13986,22 @@ void calculate_synastry_collisions(const JyotishaEngine& p1, const JyotishaEngin
             }
 
             for (double target_lon : trigger_points) {
+                int tgt_r = rashi_of_lon(target_lon);
+                auto in_rashi_orb = [&](double t_lon) {
+                    return rashi_of_lon(t_lon) == tgt_r && get_dist(t_lon, target_lon) <= 2.0;
+                };
+
                 for (double jd = start_jd; jd <= end_jd; jd += step) {
                     double t_lon = get_t_lon(t_p, jd);
-                    if (get_dist(t_lon, target_lon) <= 2.0) {
+                    if (in_rashi_orb(t_lon)) {
 
                         double cur = jd;
                         double step_ref = 1.0 / 24.0;
-                        while (get_dist(get_t_lon(t_p, cur), target_lon) <= 2.0 && jd - cur < 120.0) cur -= step_ref;
+                        while (in_rashi_orb(get_t_lon(t_p, cur)) && jd - cur < 120.0) cur -= step_ref;
                         double e_in = cur + step_ref;
 
                         cur = jd;
-                        while (get_dist(get_t_lon(t_p, cur), target_lon) <= 2.0 && cur - jd < 120.0) cur += step_ref;
+                        while (in_rashi_orb(get_t_lon(t_p, cur)) && cur - jd < 120.0) cur += step_ref;
                         double e_out = cur - step_ref;
 
                         double e_peak = e_in; double min_d = 999.0;
@@ -14069,9 +14096,10 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
     const JyotishaEngine& p1 = *natal_charts[0];
     bool html = p1.html_mode;
     bool te   = p1.telugu_mode;
-    const int IDX_VTX   = 10;
-    const bool is_d9    = (varga_num == 9);
-    const int full_mask = (1 << N) - 1;
+    const int IDX_VTX       = 10;
+    const bool is_d9        = (varga_num == 9);
+    const bool is_rashi_orb = (hit_orb < 0.0);
+    const int full_mask     = (1 << N) - 1;
 
     const char* ctags[4]  = {"P1", "P2", "P3", "P4"};
     const char* grp_name  = (N == 3) ? "TRIAD" : "QUARTET";
@@ -14082,8 +14110,18 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
     const char* pair_lbls = (N == 3) ? "P1-P2, P1-P3, P2-P3" : "ALL 6 PAIRS: P1..P4";
     const char* hits_tag  = hits_only ? " [HITS ONLY]" : "";
 
+    char orb_lbl[32];
+    if (is_rashi_orb) snprintf(orb_lbl, sizeof(orb_lbl), "Rashi");
+    else              snprintf(orb_lbl, sizeof(orb_lbl), "±%.1f°", hit_orb);
+
     string v_tag_en = is_d9 ? "D9 NAVAMSHA" : "D1 RASI";
     string v_tag_te = is_d9 ? "D9 నవాంశ" : "D1 రాశి";
+
+    auto rashi_of_lon = [](double lon) -> int {
+        double n = fmod(lon, 360.0);
+        if (n < 0.0) n += 360.0;
+        return static_cast<int>(n / 30.0) % 12;
+    };
 
     auto get_varga_lon = [&](const JyotishaEngine& eng, int idx) -> double {
         double base = fmod(eng.planet_lons[idx], 360.0);
@@ -14098,7 +14136,7 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
 
     auto get_varga_rashi = [&](const JyotishaEngine& eng, int idx) -> int {
         if (!is_d9) return eng.planet_rashis[idx];
-        return static_cast<int>(get_varga_lon(eng, idx) / 30.0) % 12;
+        return rashi_of_lon(get_varga_lon(eng, idx));
     };
 
     auto signed_diff_360 = [](double lon, double target_lon) {
@@ -14260,18 +14298,21 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
         return v;
     };
 
-    // Helper: check Transit Chart (P4 or P5) D1 transit & Vedic aspects against a single point
+    // Rashi-bounded Transit Chart (P4 or P5) check against a single target point
     auto scan_transit_single = [&](double target_lon, bool& hit_flag) -> string {
         hit_flag = false;
         if (transit_chart == nullptr) return "-";
+        int tgt_r = rashi_of_lon(target_lon);
         string buf = "";
         for (int pi = 0; pi <= 9; pi++) {
             double tr_lon = fmod(transit_chart->planet_lons[pi], 360.0);
             if (tr_lon < 0.0) tr_lon += 360.0;
+            int tr_r = rashi_of_lon(tr_lon);
             for (const auto& asp : get_hit_aspects(pi)) {
+                if ((tr_r + asp.r_offset) % 12 != tgt_r) continue;
                 double cast_lon = fmod(tr_lon + asp.angle, 360.0);
                 double s_mid = signed_diff_360(cast_lon, target_lon) * tr_dir[pi];
-                if (std::abs(s_mid) <= hit_orb) {
+                if (is_rashi_orb || std::abs(s_mid) <= hit_orb) {
                     hit_flag = true;
                     char hb[160];
                     snprintf(hb, sizeof(hb), "%s(%s)",
@@ -14284,24 +14325,28 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
         return buf.empty() ? string("-") : buf;
     };
 
-    // Helper: check Transit Chart (or all N natal charts when no transit chart) against Mean & Span midpoints
-    auto scan_mid_hits = [&](double mean_abs, double span_abs, bool eq_m_s, bool& hit_flag) -> string {
+    // Rashi-bounded Transit Chart (or all N natal charts) check against Single / Mean & Span midpoints
+    auto scan_mid_hits = [&](double mean_abs, double span_abs, int b_cnt, bool& hit_flag) -> string {
         hit_flag = false;
+        int tgt_r = rashi_of_lon(mean_abs);
         string buf = "";
         if (transit_chart != nullptr) {
             for (int pi = 0; pi <= 9; pi++) {
                 double tr_lon = fmod(transit_chart->planet_lons[pi], 360.0);
                 if (tr_lon < 0.0) tr_lon += 360.0;
+                int tr_r = rashi_of_lon(tr_lon);
                 for (const auto& asp : get_hit_aspects(pi)) {
+                    if ((tr_r + asp.r_offset) % 12 != tgt_r) continue;
                     double cast_lon = fmod(tr_lon + asp.angle, 360.0);
                     double s_m = signed_diff_360(cast_lon, mean_abs) * tr_dir[pi];
                     double s_s = signed_diff_360(cast_lon, span_abs) * tr_dir[pi];
-                    if (std::abs(s_m) <= hit_orb || std::abs(s_s) <= hit_orb) {
+                    if (is_rashi_orb || std::abs(s_m) <= hit_orb || std::abs(s_s) <= hit_orb) {
                         hit_flag = true;
                         string ptag = make_ptag(pi, *transit_chart, tr_retro, false, asp.tag);
                         char hb[192];
-                        if (eq_m_s) snprintf(hb, sizeof(hb), "%s(M=S:%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str());
-                        else        snprintf(hb, sizeof(hb), "%s(M:%s, S:%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str(), fmt_signed_d_m(s_s).c_str());
+                        if (b_cnt == 1)      snprintf(hb, sizeof(hb), "%s(%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str());
+                        else if (b_cnt == 2) snprintf(hb, sizeof(hb), "%s(M=S:%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str());
+                        else                 snprintf(hb, sizeof(hb), "%s(M:%s, S:%s)", ptag.c_str(), fmt_signed_d_m(s_m).c_str(), fmt_signed_d_m(s_s).c_str());
                         if (!buf.empty()) buf += "; ";
                         buf += hb;
                     }
@@ -14311,16 +14356,19 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
             for (int ci = 0; ci < N; ci++) {
                 const auto& eng = *natal_charts[ci];
                 auto eval_lon = [&](int pi, double lon, bool rtn_d1) {
+                    int base_r = rashi_of_lon(lon);
                     for (const auto& asp : get_hit_aspects(pi)) {
+                        if ((base_r + asp.r_offset) % 12 != tgt_r) continue;
                         double cast_lon = fmod(lon + asp.angle, 360.0);
                         double s_m = signed_diff_360(cast_lon, mean_abs) * c_dir[ci][pi];
                         double s_s = signed_diff_360(cast_lon, span_abs) * c_dir[ci][pi];
-                        if (std::abs(s_m) <= hit_orb || std::abs(s_s) <= hit_orb) {
+                        if (is_rashi_orb || std::abs(s_m) <= hit_orb || std::abs(s_s) <= hit_orb) {
                             hit_flag = true;
                             string ptag = make_ptag(pi, eng, c_retro[ci], rtn_d1, asp.tag);
                             char hb[192];
-                            if (eq_m_s) snprintf(hb, sizeof(hb), "%s:%s(M=S:%s)", ctags[ci], ptag.c_str(), fmt_signed_d_m(s_m).c_str());
-                            else        snprintf(hb, sizeof(hb), "%s:%s(M:%s, S:%s)", ctags[ci], ptag.c_str(), fmt_signed_d_m(s_m).c_str(), fmt_signed_d_m(s_s).c_str());
+                            if (b_cnt == 1)      snprintf(hb, sizeof(hb), "%s:%s(%s)", ctags[ci], ptag.c_str(), fmt_signed_d_m(s_m).c_str());
+                            else if (b_cnt == 2) snprintf(hb, sizeof(hb), "%s:%s(M=S:%s)", ctags[ci], ptag.c_str(), fmt_signed_d_m(s_m).c_str());
+                            else                 snprintf(hb, sizeof(hb), "%s:%s(M:%s, S:%s)", ctags[ci], ptag.c_str(), fmt_signed_d_m(s_m).c_str(), fmt_signed_d_m(s_s).c_str());
                             if (!buf.empty()) buf += "; ";
                             buf += hb;
                         }
@@ -14338,16 +14386,16 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
         }
         return buf.empty() ? string("-") : buf;
     };
-
-    char tr_col_hdr[96];
-    if (transit_chart != nullptr) snprintf(tr_col_hdr, sizeof(tr_col_hdr), "%s Hit (±%.1f°, -pre/+post)", t_tag, hit_orb);
-    else                          snprintf(tr_col_hdr, sizeof(tr_col_hdr), "%s Hit (±%.1f°, -pre/+post)", (N == 3 ? "P1/P2/P3" : "P1..P4"), hit_orb);
+	
+	char tr_col_hdr[96];
+    if (transit_chart != nullptr) snprintf(tr_col_hdr, sizeof(tr_col_hdr), "%s Hit (%s, -pre/+post)", t_tag, orb_lbl);
+    else                          snprintf(tr_col_hdr, sizeof(tr_col_hdr), "%s Hit (%s, -pre/+post)", (N == 3 ? "P1/P2/P3" : "P1..P4"), orb_lbl);
 
     char other_col_hdr[96];
-    snprintf(other_col_hdr, sizeof(other_col_hdr), "%s (±%.1f°)", (N == 3 ? "3rd Chart Hit" : "Other Natal Hit"), hit_orb);
+    snprintf(other_col_hdr, sizeof(other_col_hdr), "%s (%s)", (N == 3 ? "3rd Chart Hit" : "Other Natal Hit"), orb_lbl);
 
     // =========================================================================
-    // TABLE 1: PAIRWISE OVERLAYS (ALL C(N,2) PAIRS) + OTHER-NATAL & TRANSIT CHECK
+    // TABLE 1: PAIRWISE OVERLAYS (ALL C(N,2) PAIRS) + RASHI-BOUNDED HITS
     // =========================================================================
     struct PairOverlay {
         int cA, cB;
@@ -14369,7 +14417,6 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
                     double l2 = get_varga_lon(eB, j);
                     int r2    = get_varga_rashi(eB, j);
 
-                    // A -> B (includes 1st Conjunction)
                     for (const auto& asp : get_aspects(i)) {
                         if (r2 != (r1 + asp.r_offset) % 12) continue;
                         double tl2 = fmod(l1 + asp.angle, 360.0);
@@ -14389,7 +14436,6 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
                         }
                     }
 
-                    // B -> A (excluding 1st Conjunction)
                     for (const auto& asp : get_aspects(j)) {
                         if (asp.angle == 0.0) continue;
                         if (r1 != (r2 + asp.r_offset) % 12) continue;
@@ -14463,6 +14509,7 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
     int ov_other_hits = 0, ov_tr_hits = 0, ov_multi_locks = 0, ov_full_locks = 0, ov_printed = 0;
 
     for (const auto& c : all_ov) {
+        int mid_r = rashi_of_lon(c.mid_pt);
         int other_mask = 0;
         int expected_other_mask = full_mask & ~(1 << c.cA) & ~(1 << c.cB);
         string other_buf = "";
@@ -14471,10 +14518,12 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
             if (cO == c.cA || cO == c.cB) continue;
             const auto& eO = *natal_charts[cO];
             auto check_other_lon = [&](int pi, double lon, bool rtn_d1) {
+                int base_r = rashi_of_lon(lon);
                 for (const auto& asp : get_hit_aspects(pi)) {
+                    if ((base_r + asp.r_offset) % 12 != mid_r) continue;
                     double cast_lon = fmod(lon + asp.angle, 360.0);
                     double s_v = signed_diff_360(cast_lon, c.mid_pt) * c_dir[cO][pi];
-                    if (std::abs(s_v) <= hit_orb) {
+                    if (is_rashi_orb || std::abs(s_v) <= hit_orb) {
                         other_mask |= (1 << cO);
                         char hb[160];
                         snprintf(hb, sizeof(hb), "%s:%s(%s)",
@@ -14554,10 +14603,10 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
 
     if (ov_printed == 0) {
         if (hits_only && !all_ov.empty()) {
-            if (html) printf("<tr><td colspan='%d' style='text-align:center; color:#888;'>0 %s hits within ±%.1f° across %zu overlays.</td></tr>\n",
-                             (transit_chart != nullptr ? 10 : 9), (transit_chart != nullptr ? t_tag : "other-chart"), hit_orb, all_ov.size());
-            else      printf("0 %s hits within ±%.1f° across %zu overlays.\n",
-                             (transit_chart != nullptr ? t_tag : "other-chart"), hit_orb, all_ov.size());
+            if (html) printf("<tr><td colspan='%d' style='text-align:center; color:#888;'>0 %s hits (%s) across %zu overlays.</td></tr>\n",
+                             (transit_chart != nullptr ? 10 : 9), (transit_chart != nullptr ? t_tag : "other-chart"), orb_lbl, all_ov.size());
+            else      printf("0 %s hits (%s) across %zu overlays.\n",
+                             (transit_chart != nullptr ? t_tag : "other-chart"), orb_lbl, all_ov.size());
         } else {
             if (html) printf("<tr><td colspan='%d' style='text-align:center; color:#888;'>No matching pairwise overlays found.</td></tr>\n", transit_chart != nullptr ? 10 : 9);
             else      printf("No matching pairwise overlays found.\n");
@@ -14567,29 +14616,29 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
         printf("</table>\n");
         if (transit_chart != nullptr) {
             if (N == 3) {
-                printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>Triad Pairwise Summary (±%.1f°):</b> %zu overlays | 3rd-Chart Hits: %d | P4 Hits: %d | 4-Way Locks: %d</p>\n",
-                       hit_orb, all_ov.size(), ov_other_hits, ov_tr_hits, ov_multi_locks);
+                printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>Triad Pairwise Summary (%s, Rashi-Bounded):</b> %zu overlays | 3rd-Chart Hits: %d | P4 Hits: %d | 4-Way Locks: %d</p>\n",
+                       orb_lbl, all_ov.size(), ov_other_hits, ov_tr_hits, ov_multi_locks);
             } else {
-                printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>Quartet Pairwise Summary (±%.1f°):</b> %zu overlays | Other-Natal Hits: %d | P5 Hits: %d | Multi-Locks (Other+P5): %d | Full 5-Way Locks: %d</p>\n",
-                       hit_orb, all_ov.size(), ov_other_hits, ov_tr_hits, ov_multi_locks, ov_full_locks);
+                printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>Quartet Pairwise Summary (%s, Rashi-Bounded):</b> %zu overlays | Other-Natal Hits: %d | P5 Hits: %d | Multi-Locks (Other+P5): %d | Full 5-Way Locks: %d</p>\n",
+                       orb_lbl, all_ov.size(), ov_other_hits, ov_tr_hits, ov_multi_locks, ov_full_locks);
             }
         } else {
-            printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Pairwise Summary (±%.1f°):</b> %zu overlays | %s Hits: %d</p>\n",
-                   grp_short, hit_orb, all_ov.size(), (N == 3 ? "3rd-Chart" : "Other-Natal"), ov_other_hits);
+            printf("<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>%s Pairwise Summary (%s, Rashi-Bounded):</b> %zu overlays | %s Hits: %d</p>\n",
+                   grp_short, orb_lbl, all_ov.size(), (N == 3 ? "3rd-Chart" : "Other-Natal"), ov_other_hits);
         }
     } else {
         printf("-------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
         if (transit_chart != nullptr) {
             if (N == 3) {
-                printf("Triad Pairwise Summary (±%.1f°): %zu overlays | 3rd-Chart Hits: %d | P4 Hits: %d | 4-Way Locks (3rd Chart + P4, green): %d\n",
-                       hit_orb, all_ov.size(), ov_other_hits, ov_tr_hits, ov_multi_locks);
+                printf("Triad Pairwise Summary (%s, Rashi-Bounded): %zu overlays | 3rd-Chart Hits: %d | P4 Hits: %d | 4-Way Locks (3rd Chart + P4, green): %d\n",
+                       orb_lbl, all_ov.size(), ov_other_hits, ov_tr_hits, ov_multi_locks);
             } else {
-                printf("Quartet Pairwise Summary (±%.1f°): %zu overlays | Other-Natal Hits: %d | P5 Hits: %d | Multi-Locks (Other+P5, green): %d | Full 5-Way Locks (all 4 + P5): %d\n",
-                       hit_orb, all_ov.size(), ov_other_hits, ov_tr_hits, ov_multi_locks, ov_full_locks);
+                printf("Quartet Pairwise Summary (%s, Rashi-Bounded): %zu overlays | Other-Natal Hits: %d | P5 Hits: %d | Multi-Locks (Other+P5, green): %d | Full 5-Way Locks (all 4 + P5): %d\n",
+                       orb_lbl, all_ov.size(), ov_other_hits, ov_tr_hits, ov_multi_locks, ov_full_locks);
             }
         } else {
-            printf("%s Pairwise Summary (±%.1f°): %zu overlays | %s Hits: %d\n",
-                   grp_short, hit_orb, all_ov.size(), (N == 3 ? "3rd-Chart" : "Other-Natal"), ov_other_hits);
+            printf("%s Pairwise Summary (%s, Rashi-Bounded): %zu overlays | %s Hits: %d\n",
+                   grp_short, orb_lbl, all_ov.size(), (N == 3 ? "3rd-Chart" : "Other-Natal"), ov_other_hits);
         }
     }
 
@@ -14694,7 +14743,7 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
         int quad_hits = 0, quad_printed = 0;
         for (const auto& q : quads) {
             bool has_h = false;
-            string hit_str = scan_mid_hits(q.mean_abs, q.span_abs, false, has_h);
+            string hit_str = scan_mid_hits(q.mean_abs, q.span_abs, 4, has_h);
             if (has_h) quad_hits++;
             if (hits_only && !has_h) continue;
             quad_printed++;
@@ -14725,20 +14774,20 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
 
         if (quad_printed == 0) {
             if (hits_only && !quads.empty()) {
-                if (html) printf("<tr><td colspan='9' style='text-align:center; color:#888;'>0 %s hits within ±%.1f° across %zu quad-lock convergences.</td></tr>\n", (transit_chart != nullptr ? t_tag : "Quartet"), hit_orb, quads.size());
-                else      printf("0 %s hits within ±%.1f° across %zu quad-lock convergences.\n", (transit_chart != nullptr ? t_tag : "Quartet"), hit_orb, quads.size());
+                if (html) printf("<tr><td colspan='9' style='text-align:center; color:#888;'>0 %s hits (%s) across %zu quad-lock convergences.</td></tr>\n", (transit_chart != nullptr ? t_tag : "Quartet"), orb_lbl, quads.size());
+                else      printf("0 %s hits (%s) across %zu quad-lock convergences.\n", (transit_chart != nullptr ? t_tag : "Quartet"), orb_lbl, quads.size());
             } else {
                 if (html) printf("<tr><td colspan='9' style='text-align:center; color:#888;'>No 4-chart quad-lock convergences found within %.0f° spread.</td></tr>\n", LOCK_MAX_SPREAD);
                 else      printf("No 4-chart quad-lock convergences found within %.0f° spread.\n", LOCK_MAX_SPREAD);
             }
         }
         if (html) {
-            printf("</table>\n<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>Quad-Lock Summary:</b> %zu P1+P2+P3+P4 convergences (&le; %.0f&deg;) | %s Hits: %d</p>\n",
-                   quads.size(), LOCK_MAX_SPREAD, (transit_chart != nullptr ? t_tag : "Quartet"), quad_hits);
+            printf("</table>\n<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>Quad-Lock Summary:</b> %zu P1+P2+P3+P4 convergences (&le; %.0f&deg;) | %s Hits (%s): %d</p>\n",
+                   quads.size(), LOCK_MAX_SPREAD, (transit_chart != nullptr ? t_tag : "Quartet"), orb_lbl, quad_hits);
         } else {
             printf("-------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
-            printf("Quad-Lock Summary: %zu P1+P2+P3+P4 convergences (<= %.0f° spread) | %s Hits (±%.1f°): %d\n",
-                   quads.size(), LOCK_MAX_SPREAD, (transit_chart != nullptr ? t_tag : "Quartet"), hit_orb, quad_hits);
+            printf("Quad-Lock Summary: %zu P1+P2+P3+P4 convergences (<= %.0f° spread) | %s Hits (%s): %d\n",
+                   quads.size(), LOCK_MAX_SPREAD, (transit_chart != nullptr ? t_tag : "Quartet"), orb_lbl, quad_hits);
         }
     }
 
@@ -14826,7 +14875,7 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
     int trip_hits = 0, trip_printed = 0;
     for (const auto& t : triplets) {
         bool has_h = false;
-        string hit_str = scan_mid_hits(t.mean_abs, t.span_abs, false, has_h);
+        string hit_str = scan_mid_hits(t.mean_abs, t.span_abs, 3, has_h);
         if (has_h) trip_hits++;
         if (hits_only && !has_h) continue;
         trip_printed++;
@@ -14877,20 +14926,20 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
     if (trip_printed == 0) {
         int csp = show_sub_col ? 9 : 8;
         if (hits_only && !triplets.empty()) {
-            if (html) printf("<tr><td colspan='%d' style='text-align:center; color:#888;'>0 %s hits within ±%.1f° across %zu triple-lock convergences.</td></tr>\n", csp, (transit_chart != nullptr ? t_tag : grp_short), hit_orb, triplets.size());
-            else      printf("0 %s hits within ±%.1f° across %zu triple-lock convergences.\n", (transit_chart != nullptr ? t_tag : grp_short), hit_orb, triplets.size());
+            if (html) printf("<tr><td colspan='%d' style='text-align:center; color:#888;'>0 %s hits (%s) across %zu triple-lock convergences.</td></tr>\n", csp, (transit_chart != nullptr ? t_tag : grp_short), orb_lbl, triplets.size());
+            else      printf("0 %s hits (%s) across %zu triple-lock convergences.\n", (transit_chart != nullptr ? t_tag : grp_short), orb_lbl, triplets.size());
         } else {
             if (html) printf("<tr><td colspan='%d' style='text-align:center; color:#888;'>No 3-chart triple-lock convergences found within %.0f° spread.</td></tr>\n", csp, LOCK_MAX_SPREAD);
             else      printf("No 3-chart triple-lock convergences found within %.0f° spread.\n", LOCK_MAX_SPREAD);
         }
     }
     if (html) {
-        printf("</table>\n<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>Triple-Lock Summary:</b> %zu 3-chart convergences (&le; %.0f&deg;) | %s Hits: %d</p>\n",
-               triplets.size(), LOCK_MAX_SPREAD, (transit_chart != nullptr ? t_tag : grp_short), trip_hits);
+        printf("</table>\n<p style='color:#f1c40f; font-size:13px; margin-top:6px;'><b>Triple-Lock Summary:</b> %zu 3-chart convergences (&le; %.0f&deg;) | %s Hits (%s): %d</p>\n",
+               triplets.size(), LOCK_MAX_SPREAD, (transit_chart != nullptr ? t_tag : grp_short), orb_lbl, trip_hits);
     } else {
         printf("-------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
-        printf("Triple-Lock Summary: %zu 3-chart convergences (<= %.0f° spread) | %s Hits (±%.1f°): %d\n",
-               triplets.size(), LOCK_MAX_SPREAD, (transit_chart != nullptr ? t_tag : grp_short), hit_orb, trip_hits);
+        printf("Triple-Lock Summary: %zu 3-chart convergences (<= %.0f° spread) | %s Hits (%s): %d\n",
+               triplets.size(), LOCK_MAX_SPREAD, (transit_chart != nullptr ? t_tag : grp_short), orb_lbl, trip_hits);
     }
 
     // =========================================================================
@@ -14927,8 +14976,8 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
         }
 
         string title_en = drishti_field
-            ? (string("DRISHTI FIELD MULTI-PLANET MIDPOINTS (ALL ") + all_lbl + " RESIDENTS + VEDIC ASPECTS")
-            : (string("MULTI-PLANET MIDPOINTS (ALL ") + all_lbl + " PLANETS PER RASHI");
+            ? (string("DRISHTI FIELD RASHI & MIDPOINT HITS (ALL ") + all_lbl + " RESIDENTS + VEDIC ASPECTS")
+            : (string("RASHI PLANET & MIDPOINT HITS (ALL ") + all_lbl + " PLANETS PER RASHI");
         const char* list_hdr = drishti_field
             ? "Influences in Rashi (Residents + Incoming Vedic Aspects)"
             : "Planets in Rashi (Sorted by Degree)";
@@ -14940,7 +14989,7 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
         if (html) {
             printf("<h3 style='color: var(--accent); margin-top: 25px; margin-bottom: 10px;'>%s %s %s%s)</h3>",
                    grp_name, v_tag_en.c_str(), title_en.c_str(), hits_tag);
-            printf("<table class='data-table'><tr><th>Rashi</th><th>Cnt</th><th>Charts</th><th>Mean Midpoint</th><th>Span Center</th><th>Spread</th><th>%s</th><th>%s</th></tr>\n",
+            printf("<table class='data-table'><tr><th>Rashi</th><th>Cnt</th><th>Charts</th><th>Pos / Mean</th><th>Span Center</th><th>Spread</th><th>%s</th><th>%s</th></tr>\n",
                    tr_col_hdr, list_hdr);
         } else {
             printf("\n=========================================================================================================================================================================\n");
@@ -14950,7 +14999,7 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
             printf("%s | %-3s | %-*s | %s | %s | %s | %s | %s\n",
                    pad_utf8(te ? "రాశి" : "Rashi", 10).c_str(),
                    te ? "సం." : "Cnt", ch_w, "Charts",
-                   pad_utf8(te ? "సగటు మధ్యం" : "Mean Midpoint", 14).c_str(),
+                   pad_utf8(te ? "స్థానం / మధ్యం" : "Pos / Mean", 14).c_str(),
                    pad_utf8(te ? "పరిధి కేంద్రం" : "Span Center", 14).c_str(),
                    pad_utf8(te ? "విస్తృతి" : "Spread", 8).c_str(),
                    pad_utf8(tr_col_hdr, 38).c_str(), list_hdr);
@@ -14961,7 +15010,7 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
 
         for (int r = 0; r < 12; r++) {
             auto& bucket = buckets[r];
-            if (bucket.size() < 2) continue;
+            if (bucket.empty()) continue;
             total_buckets++;
 
             sort(bucket.begin(), bucket.end(), [](const GroupRP& a, const GroupRP& b) {
@@ -14986,7 +15035,7 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
             double span_abs = r * 30.0 + span_in;
 
             bool has_h = false;
-            string hit_str = scan_mid_hits(mean_abs, span_abs, (bucket.size() == 2), has_h);
+            string hit_str = scan_mid_hits(mean_abs, span_abs, static_cast<int>(bucket.size()), has_h);
             if (has_h) hit_rashis++;
             if (hits_only && !has_h) continue;
             printed_rows++;
@@ -15008,8 +15057,9 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
 
             string ch_str = fmt_chart_mask(cmask);
             bool is_all = (cmask == full_mask);
-            bool is_tight_df = (drishti_field && spread <= 12.0);
-            string spread_disp = format_orb_short(spread) + (is_tight_df ? "*" : "");
+            bool is_tight_df = (drishti_field && bucket.size() >= 2 && spread <= 12.0);
+            string span_disp   = (bucket.size() == 1) ? string("-") : format_deg(span_abs);
+            string spread_disp = (bucket.size() == 1) ? string("-") : (format_orb_short(spread) + (is_tight_df ? "*" : ""));
             const char* r_label = te ? r_names_te[r] : r_names_en[r];
 
             if (html) {
@@ -15018,7 +15068,7 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
                 const char* spr_col = is_tight_df ? "#2ecc71" : "inherit";
                 printf("<tr><td><b>%s</b></td><td>%zu</td><td><b style='color:%s;'>%s</b></td><td><b style='color:#f1c40f;'>%s</b></td><td>%s</td><td><b style='color:%s;'>%s</b></td><td><b style='color:%s;'>%s</b></td><td>%s</td></tr>\n",
                        r_label, bucket.size(), ch_col, ch_str.c_str(), format_deg(mean_abs).c_str(),
-                       format_deg(span_abs).c_str(), spr_col, spread_disp.c_str(), hit_col, hit_str.c_str(), plist.c_str());
+                       span_disp.c_str(), spr_col, spread_disp.c_str(), hit_col, hit_str.c_str(), plist.c_str());
             } else {
                 const char* col_on  = has_h ? "\033[1;33m" : "\033[0;90m";
                 const char* ch_on   = is_all ? "\033[1;36m" : "";
@@ -15028,7 +15078,7 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
                        pad_utf8(r_label, 10).c_str(), bucket.size(),
                        ch_on, ch_w, ch_str.c_str(), (is_all ? col_off : ""),
                        pad_utf8(format_deg(mean_abs), 14).c_str(),
-                       pad_utf8(format_deg(span_abs), 14).c_str(),
+                       pad_utf8(span_disp, 14).c_str(),
                        spr_on, pad_utf8(spread_disp, 8).c_str(), (is_tight_df ? col_off : ""),
                        col_on, pad_utf8(hit_str, 38).c_str(), col_off, plist.c_str());
             }
@@ -15036,33 +15086,34 @@ void calculate_multi_chart_collisions(const vector<const JyotishaEngine*>& natal
 
         if (printed_rows == 0) {
             if (hits_only && total_buckets > 0) {
-                if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>0 %s hits within ±%.1f° across %d Rashi midpoint(s).</td></tr>\n", (transit_chart != nullptr ? t_tag : grp_short), hit_orb, total_buckets);
-                else      printf("0 %s hits within ±%.1f° across %d Rashi midpoint(s).\n", (transit_chart != nullptr ? t_tag : grp_short), hit_orb, total_buckets);
+                if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>0 %s hits (%s) across %d Rashi(s).</td></tr>\n", (transit_chart != nullptr ? t_tag : grp_short), orb_lbl, total_buckets);
+                else      printf("0 %s hits (%s) across %d Rashi(s).\n", (transit_chart != nullptr ? t_tag : grp_short), orb_lbl, total_buckets);
             } else {
-                if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>No matching Rashi midpoints found.</td></tr>\n");
-                else      printf("No matching Rashi midpoints found.\n");
+                if (html) printf("<tr><td colspan='8' style='text-align:center; color:#888;'>No occupied Rashis found.</td></tr>\n");
+                else      printf("No occupied Rashis found.\n");
             }
         }
         if (html) {
             printf("</table>\n");
             if (drishti_field) {
-                printf("<p style='color:#2ecc71; font-size:12px; margin-top:4px;'><b>Legend:</b> * = Tight Drishti Field (Spread &le; 12.0&deg;); %s = All %d charts converge; Same-chart Rahu/Ketu 7th deduplicated.</p>\n", plus_lbl, N);
+                printf("<p style='color:#2ecc71; font-size:12px; margin-top:4px;'><b>Legend:</b> * = Tight Multi-Planet Drishti Field (Cnt &ge; 2, Spread &le; 12.0&deg;); %s = All %d charts converge; Same-chart Rahu/Ketu 7th deduplicated.</p>\n", plus_lbl, N);
             }
         } else {
             printf("-------------------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
-            printf("Summary: %d Rashi(s) with full %s convergence | %s Hits (±%.1f°): %d\n",
-                   full_all_rashis, plus_lbl, (transit_chart != nullptr ? t_tag : grp_short), hit_orb, hit_rashis);
+            printf("Summary: %d Rashi(s) with full %s convergence | %s Hits (%s): %d\n",
+                   full_all_rashis, plus_lbl, (transit_chart != nullptr ? t_tag : grp_short), orb_lbl, hit_rashis);
             if (drishti_field) {
-                printf("Legend : * = Tight Drishti Field (Spread <= 12.0° — primary focal point); Same-chart Rahu/Ketu 7th self-overlap deduplicated.\n");
+                printf("Legend : * = Tight Multi-Planet Drishti Field (Cnt >= 2, Spread <= 12.0°); Same-chart Rahu/Ketu 7th self-overlap deduplicated.\n");
             }
         }
     };
-
-    print_group_rashi_midpoints(false);
+	
+	print_group_rashi_midpoints(false);
     if (show_drishti_field) {
         print_group_rashi_midpoints(true);
     }
 }
+
 struct MixedDegTarget {
     string planet_str;
     string target_str;
@@ -15424,7 +15475,7 @@ void search_mixed_degree_overlap(JyotishaEngine& eng,
         for (const auto& opt : t.options) {
             for (const auto& asp : get_asps(t.p_idx, include_aspects)) {
                 if (opt.is_dms) {
-                    if (rashi_orb_mode && ((tr + asp.r_offset) % 12 != opt.target_rashi)) continue;
+                    if (!exact_instant_mode && ((tr + asp.r_offset) % 12 != opt.target_rashi)) continue;
                     double cast_lon = fmod(out.lon + asp.angle, 360.0);
                     double s_sep = signed_diff_360(cast_lon, opt.target_lon) * mdir;
                     if (rashi_orb_mode || std::abs(s_sep) <= active_dms_orb) {
@@ -17421,7 +17472,7 @@ GLOBAL FLAGS (can be placed anywhere in the command):
   collision <planet> [D<n>] <Y> [M] [D]
                         Single-chart transit collision scanner
   collision <P2_Y M D H Min S City> [Timeframe | P3_Y M D H Min S [City]]
-            [D1|D9|both] [P1|P2] [aspects] [hits] [orb=<deg>]
+            [D1|D9|both] [P1|P2] [aspects] [hits] [orb=<deg>|orb=rashi]
                         2-Chart Synastry (P1 x P2) & 2+1 Transit (P3) Engine:
                         - Overlays (with all P1/P2 midpoint hits, signed -pre/+post motion offsets,
                           [R] retrograde inversion, and D9 [D1] RTN checks), Internal Overlays,
@@ -17811,10 +17862,25 @@ int main(int argc, char *argv[]) {
                                    strcasecmp(tok.c_str(), "active") == 0) {
                             req_hits_only = true;
                         } else if (tok.size() > 4 && strncasecmp(tok.c_str(), "orb=", 4) == 0) {
-                            try {
-                                double v = stod(tok.substr(4));
-                                if (v > 0.0 && v <= 30.0) hit_orb = v;
-                            } catch (...) {}
+                            string val = tok.substr(4);
+                            if (strcasecmp(val.c_str(), "rashi") == 0 || strcasecmp(val.c_str(), "sign") == 0 ||
+                                strcasecmp(val.c_str(), "whole") == 0 || strcasecmp(val.c_str(), "full") == 0) {
+                                hit_orb = -2.0; // Whole-sign Rashi-bounded match (0°–30° within same Rashi only)
+                            } else {
+                                try {
+                                    size_t used = 0;
+                                    double v = stod(val, &used);
+                                    if (used != val.size() || v <= 0.0 || v > 30.0) {
+                                        printf("Error: Invalid orb value '%s'. Use orb=<0..30> (e.g. orb=2, orb=5) or orb=rashi.\n", val.c_str());
+                                        return 1;
+                                    }
+                                    hit_orb = v;
+                                } catch (...) {
+                                    printf("Error: Invalid orb value '%s'. Use orb=<0..30> (e.g. orb=2, orb=5) or orb=rashi.\n", val.c_str());
+                                    return 1;
+                                }
+                            }
+							
                         } else {
                             col_pos_args.push_back(tok);
                         }
